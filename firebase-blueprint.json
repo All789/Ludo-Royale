@@ -1,0 +1,166 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated player profile and career Ludo statistics.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name shown in lobbies and matches."
+        },
+        "gamesPlayed": {
+          "type": "integer",
+          "description": "Total completed games played."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total first-place victories."
+        },
+        "captures": {
+          "type": "integer",
+          "description": "Total opponent tokens captured."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp (written via FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp (written via FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "gamesPlayed",
+        "wins",
+        "captures",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OnlineRoom": {
+      "title": "OnlineRoom",
+      "description": "Real-time multiplayer Ludo room keyed by a 6-character room code.",
+      "type": "object",
+      "properties": {
+        "hostUid": {
+          "type": "string",
+          "description": "UID of the room creator."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "playing", "finished"],
+          "description": "Lifecycle status of the multiplayer match."
+        },
+        "publicRoom": {
+          "type": "boolean",
+          "description": "Whether the waiting room appears in the public lobby list."
+        },
+        "maxPlayers": {
+          "type": "integer",
+          "description": "Maximum number of seats (2 to 4)."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Ordered list of joined player UIDs."
+        },
+        "playerNames": {
+          "type": "array",
+          "description": "Display names aligned by index with memberUids."
+        },
+        "playerColors": {
+          "type": "array",
+          "description": "Assigned Ludo house colors (RED, GREEN, YELLOW, BLUE) aligned with memberUids."
+        },
+        "tokenPositions": {
+          "type": "array",
+          "description": "16 integer token progress values (-1..56), 4 per house (RED, GREEN, YELLOW, BLUE)."
+        },
+        "currentTurnIndex": {
+          "type": "integer",
+          "description": "Index in memberUids of the active player."
+        },
+        "turnPhase": {
+          "type": "string",
+          "enum": ["ROLL", "MOVE", "FINISHED"],
+          "description": "Current phase within the active turn."
+        },
+        "lastDice": {
+          "type": "integer",
+          "description": "Most recent dice value (0..6)."
+        },
+        "consecutiveSixes": {
+          "type": "integer",
+          "description": "Consecutive 6s rolled on the current turn (0..3)."
+        },
+        "lastActionText": {
+          "type": "string",
+          "description": "Human-readable status banner for the latest action."
+        },
+        "winnerUid": {
+          "type": "string",
+          "description": "Optional UID of the first-place winner once finished."
+        },
+        "finishOrderUids": {
+          "type": "array",
+          "description": "Ordered list of UIDs as players complete all 4 tokens."
+        },
+        "turnNonce": {
+          "type": "integer",
+          "description": "Monotonically increasing counter incremented on each turn update."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Room creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last room update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "hostUid",
+        "status",
+        "publicRoom",
+        "maxPlayers",
+        "memberUids",
+        "playerNames",
+        "playerColors",
+        "tokenPositions",
+        "currentTurnIndex",
+        "turnPhase",
+        "lastDice",
+        "consecutiveSixes",
+        "lastActionText",
+        "finishOrderUids",
+        "turnNonce",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private player profile and stats isolated per authenticated user."
+    },
+    "/rooms/{roomId}": {
+      "schema": {
+        "$ref": "#/entities/OnlineRoom"
+      },
+      "description": "Online multiplayer Ludo rooms synchronized in real time."
+    }
+  }
+}

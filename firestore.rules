@@ -1,0 +1,227 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Entity Validators ---
+    function isValidUserProfile(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 40 &&
+             data.gamesPlayed is int &&
+             data.gamesPlayed >= 0 &&
+             data.wins is int &&
+             data.wins >= 0 &&
+             data.captures is int &&
+             data.captures >= 0 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidRoom(data) {
+      return data.hostUid is string &&
+             data.hostUid.size() >= 1 &&
+             data.hostUid.size() <= 128 &&
+             data.status in ['waiting', 'playing', 'finished'] &&
+             data.publicRoom is bool &&
+             data.maxPlayers is int &&
+             data.maxPlayers >= 2 &&
+             data.maxPlayers <= 4 &&
+             data.memberUids is list &&
+             data.memberUids.size() >= 1 &&
+             data.memberUids.size() <= data.maxPlayers &&
+             data.memberUids[0] is string &&
+             data.memberUids[0].size() <= 128 &&
+             data.playerNames is list &&
+             data.playerNames.size() == data.memberUids.size() &&
+             data.playerNames[0] is string &&
+             data.playerNames[0].size() <= 40 &&
+             data.playerColors is list &&
+             data.playerColors.size() == data.memberUids.size() &&
+             data.playerColors.hasOnly(['RED', 'GREEN', 'YELLOW', 'BLUE']) &&
+             data.tokenPositions is list &&
+             data.tokenPositions.size() == 16 &&
+             data.tokenPositions[0] is int &&
+             data.currentTurnIndex is int &&
+             data.currentTurnIndex >= 0 &&
+             data.currentTurnIndex < data.memberUids.size() &&
+             data.turnPhase in ['ROLL', 'MOVE', 'FINISHED'] &&
+             data.lastDice is int &&
+             data.lastDice >= 0 &&
+             data.lastDice <= 6 &&
+             data.consecutiveSixes is int &&
+             data.consecutiveSixes >= 0 &&
+             data.consecutiveSixes <= 3 &&
+             data.lastActionText is string &&
+             data.lastActionText.size() <= 120 &&
+             (!('winnerUid' in data) || (data.winnerUid is string && data.winnerUid.size() >= 1 && data.winnerUid.size() <= 128)) &&
+             data.finishOrderUids is list &&
+             data.finishOrderUids.size() <= 4 &&
+             (data.finishOrderUids.size() == 0 || (data.finishOrderUids[0] is string && data.finishOrderUids[0].size() <= 128)) &&
+             data.turnNonce is int &&
+             data.turnNonce >= 0 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    // --- Collection: /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'gamesPlayed', 'wins', 'captures', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'gamesPlayed', 'wins', 'captures', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'gamesPlayed', 'wins', 'captures', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- Collection: /rooms/{roomId} ---
+    function isJoinRoomAction() {
+      return existing().status == 'waiting' &&
+             !(request.auth.uid in existing().memberUids) &&
+             existing().memberUids.size() < existing().maxPlayers &&
+             incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+             incoming().memberUids.hasAll(existing().memberUids) &&
+             request.auth.uid in incoming().memberUids &&
+             incoming().hostUid == existing().hostUid &&
+             incoming().createdAt == existing().createdAt &&
+             incoming().maxPlayers == existing().maxPlayers &&
+             incoming().publicRoom == existing().publicRoom &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'playerNames', 'playerColors', 'status', 'lastActionText', 'updatedAt']);
+    }
+
+    function isLeaveWaitingRoomAction() {
+      return existing().status == 'waiting' &&
+             request.auth.uid in existing().memberUids &&
+             request.auth.uid != existing().hostUid &&
+             !(request.auth.uid in incoming().memberUids) &&
+             incoming().memberUids.size() == existing().memberUids.size() - 1 &&
+             existing().memberUids.hasAll(incoming().memberUids) &&
+             incoming().status == 'waiting' &&
+             incoming().hostUid == existing().hostUid &&
+             incoming().createdAt == existing().createdAt &&
+             incoming().maxPlayers == existing().maxPlayers &&
+             incoming().publicRoom == existing().publicRoom &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'playerNames', 'playerColors', 'lastActionText', 'updatedAt']);
+    }
+
+    function isStartRoomAction() {
+      return existing().status == 'waiting' &&
+             request.auth.uid == existing().hostUid &&
+             existing().memberUids.size() >= 2 &&
+             incoming().status == 'playing' &&
+             incoming().hostUid == existing().hostUid &&
+             incoming().createdAt == existing().createdAt &&
+             incoming().memberUids == existing().memberUids &&
+             incoming().maxPlayers == existing().maxPlayers &&
+             incoming().publicRoom == existing().publicRoom &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'turnPhase', 'currentTurnIndex', 'lastActionText', 'turnNonce', 'updatedAt']);
+    }
+
+    function isPlayTurnAction() {
+      return existing().status == 'playing' &&
+             request.auth.uid in existing().memberUids &&
+             existing().memberUids[existing().currentTurnIndex] == request.auth.uid &&
+             incoming().hostUid == existing().hostUid &&
+             incoming().createdAt == existing().createdAt &&
+             incoming().memberUids == existing().memberUids &&
+             incoming().playerNames == existing().playerNames &&
+             incoming().playerColors == existing().playerColors &&
+             incoming().maxPlayers == existing().maxPlayers &&
+             incoming().publicRoom == existing().publicRoom &&
+             incoming().turnNonce == existing().turnNonce + 1 &&
+             incoming().diff(existing()).affectedKeys().hasOnly([
+               'tokenPositions', 'currentTurnIndex', 'turnPhase', 'lastDice',
+               'consecutiveSixes', 'lastActionText', 'status', 'winnerUid',
+               'finishOrderUids', 'turnNonce', 'updatedAt'
+             ]);
+    }
+
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() &&
+                    isValidId(roomId) &&
+                    (request.auth.uid in existing().memberUids || existing().status == 'waiting');
+
+      allow list: if isSignedIn() &&
+                     (request.auth.uid in existing().memberUids ||
+                      (existing().status == 'waiting' && existing().publicRoom == true));
+
+      allow create: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       isValidRoom(incoming()) &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().status == 'waiting' &&
+                       incoming().memberUids.size() == 1 &&
+                       incoming().memberUids[0] == request.auth.uid &&
+                       incoming().turnPhase == 'ROLL' &&
+                       incoming().currentTurnIndex == 0 &&
+                       incoming().lastDice == 0 &&
+                       incoming().consecutiveSixes == 0 &&
+                       incoming().turnNonce == 0 &&
+                       incoming().finishOrderUids.size() == 0 &&
+                       !('winnerUid' in incoming()) &&
+                       incoming().keys().hasAll([
+                         'hostUid', 'status', 'publicRoom', 'maxPlayers', 'memberUids',
+                         'playerNames', 'playerColors', 'tokenPositions', 'currentTurnIndex',
+                         'turnPhase', 'lastDice', 'consecutiveSixes', 'lastActionText',
+                         'finishOrderUids', 'turnNonce', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'hostUid', 'status', 'publicRoom', 'maxPlayers', 'memberUids',
+                         'playerNames', 'playerColors', 'tokenPositions', 'currentTurnIndex',
+                         'turnPhase', 'lastDice', 'consecutiveSixes', 'lastActionText',
+                         'winnerUid', 'finishOrderUids', 'turnNonce', 'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       isValidRoom(incoming()) &&
+                       existing().status != 'finished' &&
+                       (isJoinRoomAction() || isLeaveWaitingRoomAction() || isStartRoomAction() || isPlayTurnAction());
+
+      allow delete: if isSignedIn() && isValidId(roomId) && existing().hostUid == request.auth.uid;
+    }
+  }
+}
