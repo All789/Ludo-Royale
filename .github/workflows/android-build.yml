@@ -51,6 +51,17 @@ jobs:
       - name: Ensure Gradle wrapper is executable
         run: chmod +x ./gradlew
 
+      - name: Prepare Android SDK & accept licenses
+        shell: bash
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER=$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1 || true)
+          echo "Using ANDROID_SDK=$SDK_DIR (sdkmanager=${SDKMANAGER:-none})"
+          if [[ -n "$SDKMANAGER" ]]; then
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-36" "platforms;android-36.1" "build-tools;36.0.0" || true
+          fi
+
       - name: Prepare debug.keystore for CI builds
         shell: bash
         run: |
@@ -175,15 +186,27 @@ jobs:
           echo "Release keystore verified and ready."
 
       - name: Run Ludo engine unit tests
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.LudoEngineTest"
+        run: >
+          ./gradlew :app:testDebugUnitTest --tests "com.example.LudoEngineTest"
+          --no-daemon --stacktrace --console=plain
+          -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+          -Dorg.gradle.workers.max=2
 
       - name: Build Debug APK
         if: inputs.build_type != 'release'
-        run: ./gradlew :app:assembleDebug
+        run: >
+          ./gradlew :app:assembleDebug
+          --no-daemon --stacktrace --console=plain
+          -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+          -Dorg.gradle.workers.max=2
 
       - name: Build Signed Release APK & Play Store AAB
         if: steps.keystore.outputs.release_ready == 'true' && inputs.build_type != 'debug'
-        run: ./gradlew :app:assembleRelease :app:bundleRelease
+        run: >
+          ./gradlew :app:assembleRelease :app:bundleRelease
+          --no-daemon --stacktrace --console=plain
+          -Dorg.gradle.jvmargs="-Xmx2560m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+          -Dorg.gradle.workers.max=2
 
       - name: Prepare clean release filenames
         if: steps.keystore.outputs.release_ready == 'true' && inputs.build_type != 'debug'
