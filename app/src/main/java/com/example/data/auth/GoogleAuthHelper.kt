@@ -147,13 +147,26 @@ fun onGoogleSignInClicked(
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-    val request = GetCredentialRequest.Builder()
+    val primaryRequest = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
         .build()
 
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
+            val cred = try {
+                credentialManager.getCredential(activity, primaryRequest).credential
+            } catch (_: NoCredentialException) {
+                val fallbackOption = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(clientId)
+                    .setAutoSelectEnabled(false)
+                    .build()
+                val fallbackRequest = GetCredentialRequest.Builder()
+                    .addCredentialOption(fallbackOption)
+                    .build()
+                credentialManager.getCredential(activity, fallbackRequest).credential
+            }
+
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 firebaseAuth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -166,12 +179,19 @@ fun onGoogleSignInClicked(
             onAuthCancelled()
         } catch (e: NoCredentialException) {
             Log.w("Auth", "No Google credentials available on device: ${e.message}", e)
-            onAuthError("No Google account found on this device. Add one in Settings or play Offline as Guest.")
+            val detail = e.message?.takeIf { it.isNotBlank() }
+            val hint = if (detail != null && (detail.contains("developer", ignoreCase = true) || detail.contains("caller", ignoreCase = true) || detail.contains("28444") || detail.contains("10"))) {
+                "Sign-in rejected by Google OAuth ($detail). Make sure your APK signing SHA-1 is added in Firebase Console for com.ismailtg.ludo_royale."
+            } else {
+                "No Google credential available (${detail ?: "add a Google account on device or verify your Release SHA-1 in Firebase Console"})."
+            }
+            onAuthError(hint)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed")
+            val detail = e.localizedMessage ?: e.message ?: e::class.java.simpleName
+            onAuthError("Google Sign-In failed: $detail")
         }
     }
 }

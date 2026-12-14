@@ -83,7 +83,7 @@ jobs:
             fi
           fi
 
-      - name: Prepare google-services.json (if provided via secret)
+      - name: Prepare google-services.json (if provided via repo or secret)
         shell: bash
         env:
           GS_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
@@ -93,24 +93,37 @@ jobs:
           if [[ -f "$GS_PATH" ]]; then
             echo "Found app/google-services.json in repository."
           else
-            SECRET_PAYLOAD="${GS_RAW:-$GS_BASE64}"
-            if [[ -n "$SECRET_PAYLOAD" ]]; then
-              TRIMMED=$(printf '%s' "$SECRET_PAYLOAD" | sed -e 's/^[[:space:]]*//')
-              if [[ "$TRIMMED" == \{* ]]; then
-                printf '%s' "$SECRET_PAYLOAD" > "$GS_PATH"
-                echo "Wrote app/google-services.json from JSON secret."
-              else
-                printf '%s' "$SECRET_PAYLOAD" | tr -d '\n\r ' | base64 --decode > "$GS_PATH"
-                echo "Decoded app/google-services.json from Base64 secret."
-              fi
-              python3 -m json.tool "$GS_PATH" >/dev/null || {
-                echo "::error::Invalid JSON in GOOGLE_SERVICES_JSON / GOOGLE_SERVICES_JSON_BASE64 secret."
-                rm -f "$GS_PATH"
-                exit 1
-              }
+            REPO_GS=$(find "${{ github.workspace }}" -maxdepth 4 -name "google-services.json" ! -path "*/build/*" ! -path "*/.gradle/*" | head -n 1 || true)
+            if [[ -n "$REPO_GS" && -f "$REPO_GS" ]]; then
+              cp "$REPO_GS" "$GS_PATH"
+              echo "Copied $REPO_GS -> app/google-services.json"
             else
-              echo "::notice::app/google-services.json is not present in GitHub. Build will still succeed for offline/local modes; add GOOGLE_SERVICES_JSON or GOOGLE_SERVICES_JSON_BASE64 secret (or commit app/google-services.json) to enable Google Sign-In & Online Multiplayer in CI-built APKs."
+              SECRET_PAYLOAD="${GS_RAW:-$GS_BASE64}"
+              if [[ -n "$SECRET_PAYLOAD" ]]; then
+                TRIMMED=$(printf '%s' "$SECRET_PAYLOAD" | sed -e 's/^[[:space:]]*//')
+                if [[ "$TRIMMED" == \{* ]]; then
+                  printf '%s' "$SECRET_PAYLOAD" > "$GS_PATH"
+                  echo "Wrote app/google-services.json from JSON secret."
+                else
+                  printf '%s' "$SECRET_PAYLOAD" | tr -d '\n\r ' | base64 --decode > "$GS_PATH"
+                  echo "Decoded app/google-services.json from Base64 secret."
+                fi
+              else
+                echo "::notice::google-services.json was not found in repository or GOOGLE_SERVICES_JSON / GOOGLE_SERVICES_JSON_BASE64 secrets. Offline modes will work, but Google Sign-In requires google-services.json."
+              fi
             fi
+          fi
+
+          if [[ -f "$GS_PATH" ]]; then
+            python3 - "$GS_PATH" <<'PY' || { echo "::error::Invalid app/google-services.json"; rm -f "$GS_PATH"; exit 1; }
+          import json, sys
+          with open(sys.argv[1], 'r', encoding='utf-8') as f:
+              data = json.load(f)
+          pkgs = [c.get('client_info', {}).get('android_client_info', {}).get('package_name') for c in data.get('client', [])]
+          print("Google Services JSON valid. Configured packages:", pkgs)
+          if "com.ismailtg.ludo_royale" not in pkgs:
+              print("::warning::Package com.ismailtg.ludo_royale is not listed in google-services.json!")
+          PY
           fi
 
       - name: Configure version metadata (if overridden)
