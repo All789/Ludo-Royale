@@ -92,14 +92,25 @@ jobs:
           GS_PATH="${{ github.workspace }}/app/google-services.json"
           if [[ -f "$GS_PATH" ]]; then
             echo "Found app/google-services.json in repository."
-          elif [[ -n "$GS_BASE64" ]]; then
-            echo "$GS_BASE64" | tr -d '\n\r ' | base64 --decode > "$GS_PATH"
-            echo "Decoded app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
-          elif [[ -n "$GS_RAW" ]]; then
-            printf '%s' "$GS_RAW" > "$GS_PATH"
-            echo "Wrote app/google-services.json from GOOGLE_SERVICES_JSON secret."
           else
-            echo "::notice::app/google-services.json is not present in GitHub. Build will still succeed for offline/local modes; add GOOGLE_SERVICES_JSON_BASE64 or GOOGLE_SERVICES_JSON secret (or commit app/google-services.json) to enable Google Sign-In & Online Multiplayer in CI-built APKs."
+            SECRET_PAYLOAD="${GS_RAW:-$GS_BASE64}"
+            if [[ -n "$SECRET_PAYLOAD" ]]; then
+              TRIMMED=$(printf '%s' "$SECRET_PAYLOAD" | sed -e 's/^[[:space:]]*//')
+              if [[ "$TRIMMED" == \{* ]]; then
+                printf '%s' "$SECRET_PAYLOAD" > "$GS_PATH"
+                echo "Wrote app/google-services.json from JSON secret."
+              else
+                printf '%s' "$SECRET_PAYLOAD" | tr -d '\n\r ' | base64 --decode > "$GS_PATH"
+                echo "Decoded app/google-services.json from Base64 secret."
+              fi
+              python3 -m json.tool "$GS_PATH" >/dev/null || {
+                echo "::error::Invalid JSON in GOOGLE_SERVICES_JSON / GOOGLE_SERVICES_JSON_BASE64 secret."
+                rm -f "$GS_PATH"
+                exit 1
+              }
+            else
+              echo "::notice::app/google-services.json is not present in GitHub. Build will still succeed for offline/local modes; add GOOGLE_SERVICES_JSON or GOOGLE_SERVICES_JSON_BASE64 secret (or commit app/google-services.json) to enable Google Sign-In & Online Multiplayer in CI-built APKs."
+            fi
           fi
 
       - name: Configure version metadata (if overridden)
@@ -196,6 +207,11 @@ jobs:
               -keystore "$CI_KEYSTORE" \
               -storepass "$STORE_PASSWORD" \
               -keypass "$KEY_PASSWORD"
+          fi
+
+          RELEASE_SHA1=$(keytool -list -v -keystore "$CI_KEYSTORE" -storepass "$STORE_PASSWORD" -alias "upload" 2>/dev/null | grep -m 1 "SHA1:" | xargs || true)
+          if [[ -n "$RELEASE_SHA1" ]]; then
+            echo "Release keystore $RELEASE_SHA1 (ensure this SHA-1 is added in Firebase Console for Google Sign-In on Release APKs)"
           fi
 
           echo "KEYSTORE_PATH=$CI_KEYSTORE" >> "$GITHUB_ENV"
