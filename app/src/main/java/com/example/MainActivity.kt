@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -12,7 +14,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -38,7 +42,9 @@ import com.example.ui.theme.LudoRoyaleTheme
 import com.example.viewmodel.HomeViewModel
 import com.example.viewmodel.LocalGameViewModel
 import com.example.viewmodel.OnlineGameViewModel
+import com.example.ui.components.GameIntroSplashOverlay
 import com.example.ui.components.InterstitialAdController
+import com.example.ui.components.findActivityForAd
 import com.google.android.gms.ads.MobileAds
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -69,14 +75,21 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             LudoRoyaleTheme {
-                LudoAppRoot()
+                var showIntro by rememberSaveable { mutableStateOf(true) }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LudoAppRoot(backExitEnabled = !showIntro)
+                    GameIntroSplashOverlay(
+                        visible = showIntro,
+                        onIntroFinished = { showIntro = false }
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-fun LudoAppRoot() {
+fun LudoAppRoot(backExitEnabled: Boolean = true) {
     val context = LocalContext.current
     val firebaseAuth = remember(context) { LudoRepository.safeAuth(context) }
     var currentUser by remember(firebaseAuth) { mutableStateOf<FirebaseUser?>(firebaseAuth?.currentUser) }
@@ -105,6 +118,7 @@ fun LudoAppRoot() {
             initialDisplayName = displayName,
             initialUserEmail = userEmail,
             openOnlineAfterAuth = openOnlineAfterAuth,
+            backExitEnabled = backExitEnabled,
             onSetOpenOnlineAfterAuth = { openOnlineAfterAuth = it },
             onUserChanged = { currentUser = firebaseAuth?.currentUser }
         )
@@ -117,6 +131,7 @@ private fun LudoNavHost(
     initialDisplayName: String,
     initialUserEmail: String,
     openOnlineAfterAuth: Boolean,
+    backExitEnabled: Boolean,
     onSetOpenOnlineAfterAuth: (Boolean) -> Unit,
     onUserChanged: () -> Unit
 ) {
@@ -175,6 +190,7 @@ private fun LudoNavHost(
                 homeViewModel = homeViewModel,
                 isAuthenticated = currentUserId != null,
                 fallbackUserName = initialDisplayName,
+                backExitEnabled = backExitEnabled,
                 onStartLocalMatch = { players ->
                     localGameViewModel.startMatch(players, preferences.autoMoveSingleChoice)
                     navController.navigate(ROUTE_LOCAL_GAME)
@@ -197,6 +213,9 @@ private fun LudoNavHost(
                 onSignOut = {
                     onSetOpenOnlineAfterAuth(false)
                     signOut(credentialManager = credentialManager, scope = scope)
+                },
+                onExitApp = {
+                    context.findActivityForAd()?.finish()
                 }
             )
         }

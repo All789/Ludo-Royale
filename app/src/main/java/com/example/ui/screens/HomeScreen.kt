@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -23,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
@@ -67,7 +70,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.R
@@ -77,6 +83,7 @@ import com.example.domain.ludo.LudoColor
 import com.example.domain.ludo.PlayerConfig
 import com.example.domain.ludo.PlayerType
 import com.example.ui.components.AdMobBannerBar
+import com.example.ui.components.AdMobExitDialogAd
 import com.example.ui.components.RulesSheet
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
@@ -95,11 +102,13 @@ fun HomeScreen(
     homeViewModel: HomeViewModel,
     isAuthenticated: Boolean,
     fallbackUserName: String,
+    backExitEnabled: Boolean = true,
     onStartLocalMatch: (List<PlayerConfig>) -> Unit,
     onOpenOnlineLobby: () -> Unit,
     onOpenSupport: (Int) -> Unit,
     onSignInClick: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onExitApp: () -> Unit
 ) {
     val context = LocalContext.current
     val websiteUrl = stringResource(R.string.developer_website_url)
@@ -112,6 +121,13 @@ fun HomeScreen(
     var showSetupSheet by remember { mutableStateOf<Boolean?>(null) } // true = vs AI, false = Pass & Play
     var showRules by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showExitDialog by remember { mutableStateOf(false) }
+
+    BackHandler(
+        enabled = backExitEnabled && !showRules && !showSettings && showSetupSheet == null && !showExitDialog
+    ) {
+        showExitDialog = true
+    }
 
     val profile = (profileState as? UiState.Success)?.data
     val displayName = if (isAuthenticated) {
@@ -214,6 +230,16 @@ fun HomeScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
+                    }
+                    IconButton(
+                        onClick = { showExitDialog = true },
+                        modifier = Modifier.testTag("home_exit_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                            contentDescription = stringResource(R.string.exit_app_cd),
+                            tint = Color.White.copy(alpha = 0.78f)
+                        )
                     }
                 }
 
@@ -474,6 +500,123 @@ fun HomeScreen(
             },
             onDismiss = { showSettings = false }
         )
+    }
+
+    if (showExitDialog) {
+        ExitConfirmationDialog(
+            onStay = { showExitDialog = false },
+            onConfirmExit = {
+                showExitDialog = false
+                onExitApp()
+            }
+        )
+    }
+}
+
+@Composable
+private fun ExitConfirmationDialog(
+    onStay: () -> Unit,
+    onConfirmExit: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onStay,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = TabletopElevated,
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .widthIn(max = 390.dp)
+                .fillMaxWidth()
+                .border(1.5.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
+                .testTag("exit_confirmation_dialog")
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(GoldPrimary.copy(alpha = 0.16f))
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                        contentDescription = null,
+                        tint = GoldBright,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = stringResource(R.string.exit_dialog_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.exit_dialog_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                AdMobExitDialogAd()
+
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedButton(
+                        onClick = onConfirmExit,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFB4AB)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("exit_dialog_confirm_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.exit_dialog_confirm),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                    Button(
+                        onClick = onStay,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GoldPrimary,
+                            contentColor = TabletopMidnight
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("exit_dialog_stay_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.exit_dialog_stay),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
