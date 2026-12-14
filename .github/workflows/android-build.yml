@@ -83,6 +83,25 @@ jobs:
             fi
           fi
 
+      - name: Prepare google-services.json (if provided via secret)
+        shell: bash
+        env:
+          GS_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GS_RAW: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          GS_PATH="${{ github.workspace }}/app/google-services.json"
+          if [[ -f "$GS_PATH" ]]; then
+            echo "Found app/google-services.json in repository."
+          elif [[ -n "$GS_BASE64" ]]; then
+            echo "$GS_BASE64" | tr -d '\n\r ' | base64 --decode > "$GS_PATH"
+            echo "Decoded app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+          elif [[ -n "$GS_RAW" ]]; then
+            printf '%s' "$GS_RAW" > "$GS_PATH"
+            echo "Wrote app/google-services.json from GOOGLE_SERVICES_JSON secret."
+          else
+            echo "::notice::app/google-services.json is not present in GitHub. Build will still succeed for offline/local modes; add GOOGLE_SERVICES_JSON_BASE64 or GOOGLE_SERVICES_JSON secret (or commit app/google-services.json) to enable Google Sign-In & Online Multiplayer in CI-built APKs."
+          fi
+
       - name: Configure version metadata (if overridden)
         shell: bash
         run: |
