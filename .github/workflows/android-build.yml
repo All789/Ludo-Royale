@@ -70,6 +70,7 @@ jobs:
               tr -d '\n\r ' < "${{ github.workspace }}/debug.keystore.base64" | base64 --decode > "${{ github.workspace }}/debug.keystore"
               echo "Decoded debug.keystore from debug.keystore.base64"
             else
+              echo "::warning::debug.keystore.base64 was not found in repository; generating fresh debug.keystore (its SHA-1 will differ from google-services.json)."
               keytool -genkeypair -v \
                 -keystore "${{ github.workspace }}/debug.keystore" \
                 -storepass android \
@@ -82,6 +83,8 @@ jobs:
               echo "Generated fresh debug.keystore for CI"
             fi
           fi
+          DBG_SHA1=$(keytool -list -v -keystore "${{ github.workspace }}/debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | grep -m 1 -E "SHA1:|SHA-1:" | xargs || true)
+          echo "Debug keystore $DBG_SHA1"
 
       - name: Prepare google-services.json (if provided via repo or secret)
         shell: bash
@@ -119,8 +122,18 @@ jobs:
           import json, sys
           with open(sys.argv[1], 'r', encoding='utf-8') as f:
               data = json.load(f)
-          pkgs = [c.get('client_info', {}).get('android_client_info', {}).get('package_name') for c in data.get('client', [])]
+          pkgs = []
+          hashes = []
+          for c in data.get('client', []):
+              pkg = c.get('client_info', {}).get('android_client_info', {}).get('package_name')
+              pkgs.append(pkg)
+              if pkg == "com.ismailtg.ludo_royale":
+                  for oc in c.get('oauth_client', []):
+                      h = oc.get('android_info', {}).get('certificate_hash')
+                      if h:
+                          hashes.append(h)
           print("Google Services JSON valid. Configured packages:", pkgs)
+          print("OAuth certificate hashes for com.ismailtg.ludo_royale:", hashes)
           if "com.ismailtg.ludo_royale" not in pkgs:
               print("::warning::Package com.ismailtg.ludo_royale is not listed in google-services.json!")
           PY
