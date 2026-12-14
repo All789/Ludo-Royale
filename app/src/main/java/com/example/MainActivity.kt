@@ -77,7 +77,10 @@ class MainActivity : ComponentActivity() {
             LudoRoyaleTheme {
                 var showIntro by rememberSaveable { mutableStateOf(true) }
                 Box(modifier = Modifier.fillMaxSize()) {
-                    LudoAppRoot(backExitEnabled = !showIntro)
+                    LudoAppRoot(
+                        backExitEnabled = !showIntro,
+                        showBannerAd = !showIntro
+                    )
                     GameIntroSplashOverlay(
                         visible = showIntro,
                         onIntroFinished = { showIntro = false }
@@ -89,7 +92,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun LudoAppRoot(backExitEnabled: Boolean = true) {
+fun LudoAppRoot(
+    backExitEnabled: Boolean = true,
+    showBannerAd: Boolean = true
+) {
     val context = LocalContext.current
     val firebaseAuth = remember(context) { LudoRepository.safeAuth(context) }
     var currentUser by remember(firebaseAuth) { mutableStateOf<FirebaseUser?>(firebaseAuth?.currentUser) }
@@ -119,6 +125,7 @@ fun LudoAppRoot(backExitEnabled: Boolean = true) {
             initialUserEmail = userEmail,
             openOnlineAfterAuth = openOnlineAfterAuth,
             backExitEnabled = backExitEnabled,
+            showBannerAd = showBannerAd,
             onSetOpenOnlineAfterAuth = { openOnlineAfterAuth = it },
             onUserChanged = { currentUser = firebaseAuth?.currentUser }
         )
@@ -132,6 +139,7 @@ private fun LudoNavHost(
     initialUserEmail: String,
     openOnlineAfterAuth: Boolean,
     backExitEnabled: Boolean,
+    showBannerAd: Boolean,
     onSetOpenOnlineAfterAuth: (Boolean) -> Unit,
     onUserChanged: () -> Unit
 ) {
@@ -191,6 +199,7 @@ private fun LudoNavHost(
                 isAuthenticated = currentUserId != null,
                 fallbackUserName = initialDisplayName,
                 backExitEnabled = backExitEnabled,
+                showBannerAd = showBannerAd,
                 onStartLocalMatch = { players ->
                     localGameViewModel.startMatch(players, preferences.autoMoveSingleChoice)
                     navController.navigate(ROUTE_LOCAL_GAME)

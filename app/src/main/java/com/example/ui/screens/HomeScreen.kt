@@ -103,6 +103,7 @@ fun HomeScreen(
     isAuthenticated: Boolean,
     fallbackUserName: String,
     backExitEnabled: Boolean = true,
+    showBannerAd: Boolean = true,
     onStartLocalMatch: (List<PlayerConfig>) -> Unit,
     onOpenOnlineLobby: () -> Unit,
     onOpenSupport: (Int) -> Unit,
@@ -141,7 +142,11 @@ fun HomeScreen(
 
     Scaffold(
         containerColor = TabletopMidnight,
-        bottomBar = { AdMobBannerBar() },
+        bottomBar = {
+            if (showBannerAd) {
+                AdMobBannerBar()
+            }
+        },
         modifier = Modifier.fillMaxSize()
     ) { innerPadding ->
         Box(
