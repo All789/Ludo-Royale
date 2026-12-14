@@ -7,6 +7,7 @@ import com.example.domain.ludo.LudoEngine
 import com.example.domain.ludo.LudoGameState
 import com.example.domain.ludo.TurnPhase
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -24,25 +25,52 @@ import kotlinx.coroutines.tasks.await
 import kotlin.random.Random
 
 class LudoRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val db: FirebaseFirestore?,
+    private val auth: FirebaseAuth? = null
 ) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        db = safeFirestore(context),
+        auth = safeAuth(context)
     )
 
+    companion object {
+        fun isFirebaseReady(context: Context): Boolean = try {
+            val appCtx = context.applicationContext
+            FirebaseApp.getApps(appCtx).isNotEmpty() || FirebaseApp.initializeApp(appCtx) != null
+        } catch (_: Throwable) {
+            false
+        }
+
+        fun safeAuth(context: Context): FirebaseAuth? = try {
+            if (isFirebaseReady(context)) Firebase.auth else null
+        } catch (_: Throwable) {
+            null
+        }
+
+        fun safeFirestore(context: Context): FirebaseFirestore? = try {
+            val appCtx = context.applicationContext
+            if (isFirebaseReady(appCtx)) {
+                FirebaseFirestore.getInstance(appCtx.getString(R.string.firestore_database_id))
+            } else null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun requireDb(): FirebaseFirestore =
+        db ?: throw IllegalStateException("Cloud database is unavailable in this build because google-services.json is missing.")
+
     private fun requireUserId(): String =
-        auth.currentUser?.uid
+        auth?.currentUser?.uid
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
 
     fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
+        val firestore = requireDb()
         val uid = requireUserId()
         require(uid == userId) { "Profile observation must be scoped to signed-in user." }
         val path = "users/$uid"
         emitAll(
-            db.collection("users").document(uid)
+            firestore.collection("users").document(uid)
                 .snapshots()
                 .map { snapshot ->
                     if (snapshot.exists()) {
@@ -58,7 +86,7 @@ class LudoRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val toLog = firestoreError ?: (error as? Exception)
-                    if (toLog != null && auth.currentUser?.uid == uid) {
+                    if (toLog != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(toLog, OperationType.GET, path)
                     }
                     throw error
@@ -69,9 +97,10 @@ class LudoRepository(
     suspend fun ensureUserProfile(userId: String, rawDisplayName: String): Result<Unit> {
         val path = "users/$userId"
         return try {
+            val firestore = requireDb()
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user mismatch." }
-            val docRef = db.collection("users").document(uid)
+            val docRef = firestore.collection("users").document(uid)
             val snap = docRef.get().await()
             val safeName = rawDisplayName.trim().ifBlank { "Player" }.take(40)
             if (!snap.exists()) {
@@ -98,9 +127,10 @@ class LudoRepository(
     suspend fun recordMatchStats(userId: String, won: Boolean, capturesEarned: Int): Result<Unit> {
         val path = "users/$userId"
         return try {
+            val firestore = requireDb()
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user mismatch." }
-            val docRef = db.collection("users").document(uid)
+            val docRef = firestore.collection("users").document(uid)
             docRef.update(
                 mapOf(
                     "gamesPlayed" to FieldValue.increment(1L),
@@ -119,11 +149,12 @@ class LudoRepository(
     }
 
     fun observeMyRooms(userId: String): Flow<List<OnlineRoom>> = flow {
+        val firestore = requireDb()
         val uid = requireUserId()
         check(uid == userId) { "Signed-in user mismatch." }
         val path = "rooms"
         emitAll(
-            db.collection("rooms")
+            firestore.collection("rooms")
                 .whereArrayContains("memberUids", uid)
                 .snapshots()
                 .map { snapshot ->
@@ -138,7 +169,7 @@ class LudoRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val toLog = firestoreError ?: (error as? Exception)
-                    if (toLog != null && auth.currentUser?.uid == uid) {
+                    if (toLog != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(toLog, OperationType.LIST, path)
                     }
                     throw error
@@ -147,10 +178,11 @@ class LudoRepository(
     }
 
     fun observePublicWaitingRooms(): Flow<List<OnlineRoom>> = flow {
+        val firestore = requireDb()
         val uid = requireUserId()
         val path = "rooms"
         emitAll(
-            db.collection("rooms")
+            firestore.collection("rooms")
                 .whereEqualTo("status", "waiting")
                 .whereEqualTo("publicRoom", true)
                 .snapshots()
@@ -167,7 +199,7 @@ class LudoRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val toLog = firestoreError ?: (error as? Exception)
-                    if (toLog != null && auth.currentUser?.uid == uid) {
+                    if (toLog != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(toLog, OperationType.LIST, path)
                     }
                     throw error
@@ -176,12 +208,13 @@ class LudoRepository(
     }
 
     fun observeRoom(roomId: String): Flow<OnlineRoom?> = flow {
+        val firestore = requireDb()
         val uid = requireUserId()
         val cleanId = roomId.trim().uppercase()
         require(cleanId.matches(Regex("^[A-Za-z0-9_\\-]{1,128}$"))) { "Invalid room code" }
         val path = "rooms/$cleanId"
         emitAll(
-            db.collection("rooms").document(cleanId)
+            firestore.collection("rooms").document(cleanId)
                 .snapshots()
                 .map { snapshot ->
                     if (snapshot.exists()) {
@@ -197,7 +230,7 @@ class LudoRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val toLog = firestoreError ?: (error as? Exception)
-                    if (toLog != null && auth.currentUser?.uid == uid) {
+                    if (toLog != null && auth?.currentUser?.uid == uid) {
                         handleFirestoreError(toLog, OperationType.GET, path)
                     }
                     throw error
@@ -212,6 +245,7 @@ class LudoRepository(
     ): Result<String> {
         var docPath = "rooms"
         return try {
+            val firestore = requireDb()
             val uid = requireUserId()
             val clampedMax = maxPlayers.coerceIn(2, 4)
             val safeName = displayName.trim().ifBlank { "Player" }.take(40)
@@ -237,7 +271,7 @@ class LudoRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            db.collection("rooms").document(roomCode).set(payload).await()
+            firestore.collection("rooms").document(roomCode).set(payload).await()
             Result.success(roomCode)
         } catch (e: CancellationException) {
             throw e
@@ -251,12 +285,13 @@ class LudoRepository(
         val cleanCode = roomCode.trim().uppercase()
         val docPath = "rooms/$cleanCode"
         return try {
+            val firestore = requireDb()
             val uid = requireUserId()
             require(cleanCode.matches(Regex("^[A-Z0-9_\\-]{4,16}$"))) {
                 "Enter a valid room code (4-16 alphanumeric characters)."
             }
             val safeName = displayName.trim().ifBlank { "Player" }.take(40)
-            val docRef = db.collection("rooms").document(cleanCode)
+            val docRef = firestore.collection("rooms").document(cleanCode)
             val snap = docRef.get().await()
             if (!snap.exists()) {
                 return Result.failure(IllegalStateException("Room $cleanCode was not found."))
@@ -304,8 +339,9 @@ class LudoRepository(
     suspend fun leaveWaitingRoom(roomId: String): Result<Unit> {
         val docPath = "rooms/$roomId"
         return try {
+            val firestore = requireDb()
             val uid = requireUserId()
-            val docRef = db.collection("rooms").document(roomId)
+            val docRef = firestore.collection("rooms").document(roomId)
             val room = docRef.get().await().toObject(OnlineRoom::class.java)
                 ?: return Result.success(Unit)
             if (room.hostUid == uid) {
@@ -339,10 +375,11 @@ class LudoRepository(
     suspend fun startRoom(room: OnlineRoom): Result<Unit> {
         val docPath = "rooms/${room.id}"
         return try {
+            val firestore = requireDb()
             val uid = requireUserId()
             check(room.hostUid == uid) { "Only the host can start the match." }
             require(room.memberUids.size >= 2) { "Need at least 2 players to start." }
-            db.collection("rooms").document(room.id).update(
+            firestore.collection("rooms").document(room.id).update(
                 mapOf(
                     "status" to "playing",
                     "turnPhase" to "ROLL",
@@ -367,6 +404,7 @@ class LudoRepository(
     ): Result<Unit> {
         val docPath = "rooms/${room.id}"
         return try {
+            val firestore = requireDb()
             val uid = requireUserId()
             val expectedTurnUid = room.memberUids.getOrNull(room.currentTurnIndex.toInt())
             check(expectedTurnUid == uid) { "Not your turn!" }
@@ -401,7 +439,7 @@ class LudoRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null } as Map<String, Any>
 
-            db.collection("rooms").document(room.id).update(payload).await()
+            firestore.collection("rooms").document(room.id).update(payload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -414,8 +452,9 @@ class LudoRepository(
     suspend fun deleteRoom(roomId: String): Result<Unit> {
         val docPath = "rooms/$roomId"
         return try {
+            val firestore = requireDb()
             requireUserId()
-            db.collection("rooms").document(roomId).delete().await()
+            firestore.collection("rooms").document(roomId).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

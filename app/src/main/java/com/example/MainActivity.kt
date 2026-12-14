@@ -40,11 +40,8 @@ import com.example.viewmodel.LocalGameViewModel
 import com.example.viewmodel.OnlineGameViewModel
 import com.example.ui.components.InterstitialAdController
 import com.google.android.gms.ads.MobileAds
-import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -80,15 +77,21 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun LudoAppRoot() {
-    var currentUser by remember { mutableStateOf<FirebaseUser?>(Firebase.auth.currentUser) }
+    val context = LocalContext.current
+    val firebaseAuth = remember(context) { LudoRepository.safeAuth(context) }
+    var currentUser by remember(firebaseAuth) { mutableStateOf<FirebaseUser?>(firebaseAuth?.currentUser) }
     var openOnlineAfterAuth by remember { mutableStateOf(false) }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    DisposableEffect(firebaseAuth) {
+        if (firebaseAuth == null) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentUser = auth.currentUser
+            }
+            firebaseAuth.addAuthStateListener(listener)
+            onDispose { firebaseAuth.removeAuthStateListener(listener) }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
     val user = currentUser
@@ -103,7 +106,7 @@ fun LudoAppRoot() {
             initialUserEmail = userEmail,
             openOnlineAfterAuth = openOnlineAfterAuth,
             onSetOpenOnlineAfterAuth = { openOnlineAfterAuth = it },
-            onUserChanged = { currentUser = Firebase.auth.currentUser }
+            onUserChanged = { currentUser = firebaseAuth?.currentUser }
         )
     }
 }
@@ -137,9 +140,8 @@ private fun LudoNavHost(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
                 HomeViewModel(
-                    repository = LudoRepository(db),
+                    repository = LudoRepository(app),
                     settingsRepository = SettingsRepository(app),
                     currentUserId = currentUserId,
                     initialDisplayName = initialDisplayName
@@ -153,9 +155,8 @@ private fun LudoNavHost(
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY])
-                val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
                 LocalGameViewModel(
-                    repository = LudoRepository(db),
+                    repository = LudoRepository(app),
                     settingsRepository = SettingsRepository(app),
                     currentUserId = currentUserId
                 )
@@ -281,9 +282,8 @@ private fun LudoNavHost(
                     factory = viewModelFactory {
                         initializer {
                             val app = checkNotNull(this[APPLICATION_KEY])
-                            val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
                             OnlineGameViewModel(
-                                repository = LudoRepository(db),
+                                repository = LudoRepository(app),
                                 currentUserId = currentUserId,
                                 roomId = roomId
                             )

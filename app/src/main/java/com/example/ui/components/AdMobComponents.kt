@@ -87,48 +87,53 @@ fun AdMobBannerBar(
         ) {
             val adWidthDp = maxWidth.value.toInt().coerceIn(300, 728)
             val adUnitId = remember(context) { AdMobIds.bannerUnitId(context) }
-            val adSize = remember(context, adWidthDp) {
-                AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, adWidthDp)
-            }
-            val adView = remember(context, adUnitId, adSize) {
-                AdView(context).apply {
-                    setAdSize(adSize)
-                    this.adUnitId = adUnitId
-                    adListener = object : AdListener() {
-                        override fun onAdLoaded() {
-                            adLoadFailed = false
-                        }
+            val adView = remember(context, adUnitId, adWidthDp) {
+                runCatching {
+                    val adSize = AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, adWidthDp)
+                    AdView(context).apply {
+                        setAdSize(adSize)
+                        this.adUnitId = adUnitId
+                        adListener = object : AdListener() {
+                            override fun onAdLoaded() {
+                                adLoadFailed = false
+                            }
 
-                        override fun onAdFailedToLoad(error: LoadAdError) {
-                            Log.w(TAG, "Banner failed to load (${error.code}): ${error.message}")
-                            adLoadFailed = true
+                            override fun onAdFailedToLoad(error: LoadAdError) {
+                                Log.w(TAG, "Banner failed to load (${error.code}): ${error.message}")
+                                adLoadFailed = true
+                            }
+                        }
+                        loadAd(AdRequest.Builder().build())
+                    }
+                }.onFailure { err ->
+                    Log.w(TAG, "Banner initialization failed: ${err.message}")
+                    adLoadFailed = true
+                }.getOrNull()
+            }
+
+            if (adView != null) {
+                DisposableEffect(lifecycleOwner, adView) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_RESUME -> runCatching { adView.resume() }
+                            Lifecycle.Event.ON_PAUSE -> runCatching { adView.pause() }
+                            else -> Unit
                         }
                     }
-                    loadAd(AdRequest.Builder().build())
-                }
-            }
-
-            DisposableEffect(lifecycleOwner, adView) {
-                val observer = LifecycleEventObserver { _, event ->
-                    when (event) {
-                        Lifecycle.Event.ON_RESUME -> adView.resume()
-                        Lifecycle.Event.ON_PAUSE -> adView.pause()
-                        else -> Unit
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                        runCatching { adView.destroy() }
                     }
                 }
-                lifecycleOwner.lifecycle.addObserver(observer)
-                onDispose {
-                    lifecycleOwner.lifecycle.removeObserver(observer)
-                    adView.destroy()
-                }
-            }
 
-            AndroidView(
-                factory = { adView },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .wrapContentHeight()
-            )
+                AndroidView(
+                    factory = { adView },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .wrapContentHeight()
+                )
+            }
         }
     }
 }
