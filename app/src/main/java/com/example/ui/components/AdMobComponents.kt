@@ -288,8 +288,8 @@ object InterstitialAdController {
         val now = SystemClock.elapsedRealtime()
         val cooldownReady = lastShownElapsedMs == 0L || (now - lastShownElapsedMs) >= MIN_COOLDOWN_MS
 
-        if (activity == null || ad == null || !cooldownReady) {
-            if (activity != null && ad == null) {
+        if (activity == null || activity.isFinishing || activity.isDestroyed || ad == null || !cooldownReady) {
+            if (activity != null && !activity.isFinishing && !activity.isDestroyed && ad == null) {
                 preload(activity)
             }
             onContinue()
@@ -297,10 +297,15 @@ object InterstitialAdController {
         }
 
         var continued = false
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
         fun finishOnce() {
             if (!continued) {
                 continued = true
-                onContinue()
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                    onContinue()
+                } else {
+                    mainHandler.post { onContinue() }
+                }
             }
         }
 

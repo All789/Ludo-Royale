@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -13,6 +14,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,11 +25,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -41,10 +47,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,8 +64,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.domain.ludo.LudoGameState
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
@@ -97,10 +100,19 @@ fun WinnerPodiumDialog(
     onPlayAgain: () -> Unit,
     onExitToLobby: () -> Unit
 ) {
-    val orderedPlayers = gameState.finishOrder.mapNotNull { color ->
-        gameState.players.firstOrNull { it.color == color }
+    val orderedPlayers = remember(gameState.finishOrder, gameState.players) {
+        gameState.finishOrder.mapNotNull { color ->
+            gameState.players.firstOrNull { it.color == color }
+        }
     }
     val champion = orderedPlayers.firstOrNull() ?: gameState.activePlayer
+
+    var actionDispatched by remember(gameState.turnNonce) { mutableStateOf(false) }
+
+    BackHandler(enabled = !actionDispatched) {
+        actionDispatched = true
+        onExitToLobby()
+    }
 
     val cardScale = remember { Animatable(0.76f) }
     val cardAlpha = remember { Animatable(0f) }
@@ -125,6 +137,15 @@ fun WinnerPodiumDialog(
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "winner_celebration")
+    val confettiTimeSeconds by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 100f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 100_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "confetti_time"
+    )
     val trophyFloat by infiniteTransition.animateFloat(
         initialValue = -4f,
         targetValue = 4f,
@@ -155,103 +176,101 @@ fun WinnerPodiumDialog(
 
     val confettiParticles = remember {
         val palette = listOf(GoldBright, GoldPrimary, LudoRed, LudoGreen, LudoBlue, LudoYellow, Color.White)
+        val rng = Random(2026)
         List(72) { idx ->
             ConfettiParticle(
-                xFraction = Random.nextFloat(),
-                initialYFraction = Random.nextFloat() * -1.1f,
-                speedY = 0.18f + Random.nextFloat() * 0.24f,
-                swayAmplitude = 12f + Random.nextFloat() * 24f,
-                swayFreq = 1.5f + Random.nextFloat() * 2.5f,
-                phase = Random.nextFloat() * 6.28f,
-                sizeDp = 5f + Random.nextFloat() * 7f,
-                aspect = 0.5f + Random.nextFloat() * 0.8f,
-                spinSpeed = (if (idx % 2 == 0) 1 else -1) * (90f + Random.nextFloat() * 190f),
+                xFraction = rng.nextFloat(),
+                initialYFraction = rng.nextFloat() * -1.1f,
+                speedY = 0.18f + rng.nextFloat() * 0.24f,
+                swayAmplitude = 12f + rng.nextFloat() * 24f,
+                swayFreq = 1.5f + rng.nextFloat() * 2.5f,
+                phase = rng.nextFloat() * 6.28f,
+                sizeDp = 5f + rng.nextFloat() * 7f,
+                aspect = 0.5f + rng.nextFloat() * 0.8f,
+                spinSpeed = (if (idx % 2 == 0) 1 else -1) * (90f + rng.nextFloat() * 190f),
                 isCircle = idx % 5 == 0,
                 color = palette[idx % palette.size]
             )
         }
     }
 
-    var elapsedSeconds by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) {
-        val startNanos = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { frameNanos ->
-                elapsedSeconds = (frameNanos - startNanos) / 1_000_000L
-            }
-        }
-    }
-
-    Dialog(
-        onDismissRequest = onExitToLobby,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(TabletopMidnight.copy(alpha = 0.84f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(TabletopMidnight.copy(alpha = 0.72f))
-        ) {
-            // Full-screen celebratory confetti + initial firework burst
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val t = elapsedSeconds / 1000f
-                val w = size.width
-                val h = size.height
+        // Full-screen celebratory confetti + initial firework burst
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val t = confettiTimeSeconds
+            val w = size.width
+            val h = size.height
 
-                // Radial golden starburst when victory dialog opens
-                if (burstProgress.value < 1f) {
-                    val bp = burstProgress.value
-                    val burstRadius = (size.minDimension * 0.55f) * bp
-                    val burstAlpha = (1f - bp).coerceIn(0f, 1f) * 0.75f
-                    val center = Offset(w / 2f, h / 2f)
-                    for (ray in 0 until 18) {
-                        val angle = (ray * 20.0) * Math.PI / 180.0
-                        val px = center.x + (cos(angle) * burstRadius).toFloat()
-                        val py = center.y + (sin(angle) * burstRadius).toFloat()
+            // Radial golden starburst when victory overlay opens
+            if (burstProgress.value < 1f) {
+                val bp = burstProgress.value
+                val burstRadius = (size.minDimension * 0.55f) * bp
+                val burstAlpha = (1f - bp).coerceIn(0f, 1f) * 0.75f
+                val center = Offset(w / 2f, h / 2f)
+                for (ray in 0 until 18) {
+                    val angle = (ray * 20.0) * Math.PI / 180.0
+                    val px = center.x + (cos(angle) * burstRadius).toFloat()
+                    val py = center.y + (sin(angle) * burstRadius).toFloat()
+                    drawCircle(
+                        color = if (ray % 2 == 0) GoldBright.copy(alpha = burstAlpha) else Color.White.copy(alpha = burstAlpha),
+                        radius = (6.dp.toPx() * (1f - bp * 0.5f)).coerceAtLeast(1.5f),
+                        center = Offset(px, py)
+                    )
+                }
+            }
+
+            // Continuous tumbling confetti ribbons
+            confettiParticles.forEach { p ->
+                val raw = p.initialYFraction + t * p.speedY
+                val wrapped = if (raw < 0f) raw else ((raw % 1.25f) - 0.12f)
+                val py = wrapped * h
+                val px = p.xFraction * w + sin(t * p.swayFreq + p.phase) * p.swayAmplitude.dp.toPx() * 0.15f
+                val sizePx = p.sizeDp.dp.toPx()
+
+                if (py in -40f..(h + 40f)) {
+                    if (p.isCircle) {
                         drawCircle(
-                            color = if (ray % 2 == 0) GoldBright.copy(alpha = burstAlpha) else Color.White.copy(alpha = burstAlpha),
-                            radius = (6.dp.toPx() * (1f - bp * 0.5f)).coerceAtLeast(1.5f),
+                            color = p.color.copy(alpha = 0.9f),
+                            radius = sizePx * 0.45f,
                             center = Offset(px, py)
                         )
-                    }
-                }
-
-                // Continuous tumbling confetti ribbons
-                confettiParticles.forEach { p ->
-                    val raw = p.initialYFraction + t * p.speedY
-                    val wrapped = if (raw < 0f) raw else ((raw % 1.25f) - 0.12f)
-                    val py = wrapped * h
-                    val px = p.xFraction * w + sin(t * p.swayFreq + p.phase) * p.swayAmplitude.dp.toPx() * 0.15f
-                    val sizePx = p.sizeDp.dp.toPx()
-
-                    if (py in -40f..(h + 40f)) {
-                        if (p.isCircle) {
-                            drawCircle(
-                                color = p.color.copy(alpha = 0.9f),
-                                radius = sizePx * 0.45f,
-                                center = Offset(px, py)
+                    } else {
+                        val tumble = (cos(t * 3.2f + p.phase) * 0.65f + 0.35f).coerceIn(0.25f, 1f)
+                        rotate(degrees = t * p.spinSpeed, pivot = Offset(px, py)) {
+                            drawRect(
+                                color = p.color.copy(alpha = 0.92f),
+                                topLeft = Offset(px - sizePx / 2f, py - (sizePx * p.aspect * tumble) / 2f),
+                                size = Size(sizePx, sizePx * p.aspect * tumble)
                             )
-                        } else {
-                            val tumble = (cos(t * 3.2f + p.phase) * 0.65f + 0.35f).coerceIn(0.25f, 1f)
-                            rotate(degrees = t * p.spinSpeed, pivot = Offset(px, py)) {
-                                drawRect(
-                                    color = p.color.copy(alpha = 0.92f),
-                                    topLeft = Offset(px - sizePx / 2f, py - (sizePx * p.aspect * tumble) / 2f),
-                                    size = Size(sizePx, sizePx * p.aspect * tumble)
-                                )
-                            }
                         }
                     }
                 }
             }
+        }
 
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(horizontal = 22.dp, vertical = 16.dp)
+        ) {
             Surface(
                 color = TabletopElevated,
                 shape = RoundedCornerShape(28.dp),
                 modifier = Modifier
                     .widthIn(max = 420.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp)
                     .graphicsLayer {
                         scaleX = cardScale.value
                         scaleY = cardScale.value
@@ -262,7 +281,9 @@ fun WinnerPodiumDialog(
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(24.dp)
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(24.dp)
                 ) {
                     // Animated Trophy & Pulsing Halo
                     Box(
@@ -431,7 +452,13 @@ fun WinnerPodiumDialog(
 
                     if (showPlayAgain) {
                         Button(
-                            onClick = onPlayAgain,
+                            enabled = !actionDispatched,
+                            onClick = {
+                                if (!actionDispatched) {
+                                    actionDispatched = true
+                                    onPlayAgain()
+                                }
+                            },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = GoldPrimary,
                                 contentColor = TabletopElevated
@@ -449,7 +476,13 @@ fun WinnerPodiumDialog(
                     }
 
                     OutlinedButton(
-                        onClick = onExitToLobby,
+                        enabled = !actionDispatched,
+                        onClick = {
+                            if (!actionDispatched) {
+                                actionDispatched = true
+                                onExitToLobby()
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)

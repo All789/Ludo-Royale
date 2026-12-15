@@ -141,6 +141,7 @@ fun LudoArenaScaffold(
 
     var showRules by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
+    var winnerDismissed by remember(gameState.turnNonce, gameState.isGameOver) { mutableStateOf(false) }
 
     LaunchedEffect(gameState.isGameOver) {
         InterstitialAdController.preload(context)
@@ -148,6 +149,9 @@ fun LudoArenaScaffold(
 
     BackHandler(enabled = !gameState.isGameOver) {
         showExitConfirm = true
+    }
+    BackHandler(enabled = gameState.isGameOver && winnerDismissed) {
+        // Transitioning back to lobby or starting rematch
     }
 
     // Tactile feedback on roll, capture, win
@@ -164,10 +168,15 @@ fun LudoArenaScaffold(
     val canRollNow = canLocalUserAct && gameState.turnPhase == TurnPhase.ROLL && !isDiceRolling
     val canMoveNow = canLocalUserAct && gameState.turnPhase == TurnPhase.MOVE && !isDiceRolling
 
-    Scaffold(
-        containerColor = TabletopMidnight,
-        modifier = Modifier.fillMaxSize()
-    ) { innerPadding ->
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(TabletopMidnight)
+    ) {
+        Scaffold(
+            containerColor = TabletopMidnight,
+            modifier = Modifier.fillMaxSize()
+        ) { innerPadding ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -341,17 +350,20 @@ fun LudoArenaScaffold(
         }
     }
 
-    if (gameState.isGameOver) {
-        WinnerPodiumDialog(
-            gameState = gameState,
-            showPlayAgain = showRematch,
-            onPlayAgain = {
-                InterstitialAdController.showIfReady(activity, onPlayAgain)
-            },
-            onExitToLobby = {
-                InterstitialAdController.showIfReady(activity, onExitConfirmed)
-            }
-        )
+        if (gameState.isGameOver && !winnerDismissed) {
+            WinnerPodiumDialog(
+                gameState = gameState,
+                showPlayAgain = showRematch,
+                onPlayAgain = {
+                    winnerDismissed = true
+                    InterstitialAdController.showIfReady(activity, onPlayAgain)
+                },
+                onExitToLobby = {
+                    winnerDismissed = true
+                    InterstitialAdController.showIfReady(activity, onExitConfirmed)
+                }
+            )
+        }
     }
 
     if (showRules) {

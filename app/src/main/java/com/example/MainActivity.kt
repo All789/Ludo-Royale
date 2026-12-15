@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -39,6 +40,7 @@ import com.example.ui.screens.OnlineGameScreen
 import com.example.ui.screens.OnlineLobbyScreen
 import com.example.ui.screens.SupportAndPolicyScreen
 import com.example.ui.theme.LudoRoyaleTheme
+import com.example.ui.theme.TabletopMidnight
 import com.example.viewmodel.HomeViewModel
 import com.example.viewmodel.LocalGameViewModel
 import com.example.viewmodel.OnlineGameViewModel
@@ -76,7 +78,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             LudoRoyaleTheme {
                 var showIntro by rememberSaveable { mutableStateOf(true) }
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(TabletopMidnight)
+                ) {
                     LudoAppRoot(
                         backExitEnabled = !showIntro,
                         showBannerAd = !showIntro
@@ -261,7 +267,13 @@ private fun LudoNavHost(
             LocalGameScreen(
                 viewModel = localGameViewModel,
                 preferences = preferences,
-                onExitMatch = { navController.popBackStack() }
+                onExitMatch = {
+                    if (navController.currentBackStackEntry?.destination?.route == ROUTE_LOCAL_GAME) {
+                        navController.popBackStack()
+                    } else {
+                        navController.popBackStack(ROUTE_HOME, inclusive = false)
+                    }
+                }
             )
         }
 
@@ -280,7 +292,7 @@ private fun LudoNavHost(
             } else {
                 OnlineLobbyScreen(
                     homeViewModel = homeViewModel,
-                    onBack = { navController.popBackStack() },
+                    onBack = { navController.popBackStack(ROUTE_HOME, inclusive = false) },
                     onEnterRoom = { roomId ->
                         navController.navigate("online_game/$roomId")
                     }
@@ -322,7 +334,13 @@ private fun LudoNavHost(
                     viewModel = onlineGameViewModel,
                     currentUserId = currentUserId,
                     preferences = preferences,
-                    onExitRoom = { navController.popBackStack() }
+                    onExitRoom = {
+                        if (navController.currentBackStackEntry?.destination?.route == ROUTE_ONLINE_GAME) {
+                            navController.popBackStack()
+                        } else {
+                            navController.popBackStack(ROUTE_HOME, inclusive = false)
+                        }
+                    }
                 )
             }
         }
