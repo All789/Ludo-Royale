@@ -160,6 +160,13 @@ fun HomeScreen(
                 )
                 .padding(innerPadding)
         ) {
+            Image(
+                painter = painterResource(id = R.drawable.img_arena_bg),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = 0.28f,
+                modifier = Modifier.fillMaxSize()
+            )
             Column(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier

@@ -1,9 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,9 +39,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -57,18 +56,16 @@ import com.example.domain.ludo.LudoGameState
 import com.example.domain.ludo.PlayerConfig
 import com.example.domain.ludo.PlayerType
 import com.example.domain.ludo.TurnPhase
-import com.example.ui.components.DiceRollerView
+import com.example.ui.components.CornerPlayerDock
 import com.example.ui.components.InterstitialAdController
 import com.example.ui.components.LudoBoardView
 import com.example.ui.components.LudoSoundPlayer
-import com.example.ui.components.PlayerHudCard
 import com.example.ui.components.RulesSheet
 import com.example.ui.components.WinnerPodiumDialog
 import com.example.ui.components.findActivityForAd
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.TabletopCard
 import com.example.ui.theme.TabletopMidnight
-import com.example.ui.theme.TabletopNavy
 import com.example.viewmodel.LocalGameViewModel
 
 @Composable
@@ -173,18 +170,32 @@ fun LudoArenaScaffold(
             .fillMaxSize()
             .background(TabletopMidnight)
     ) {
+        Image(
+            painter = painterResource(id = R.drawable.img_arena_bg),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xFF04142E).copy(alpha = 0.24f),
+                            Color.Transparent,
+                            Color(0xFF04142E).copy(alpha = 0.36f)
+                        )
+                    )
+                )
+        )
         Scaffold(
-            containerColor = TabletopMidnight,
+            containerColor = Color.Transparent,
             modifier = Modifier.fillMaxSize()
         ) { innerPadding ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(TabletopNavy, TabletopMidnight)
-                    )
-                )
                 .padding(innerPadding)
         ) {
             val isLandscapeOrWide = maxWidth > maxHeight && maxWidth >= 600.dp
@@ -242,6 +253,7 @@ fun LudoArenaScaffold(
                                 gameState = gameState,
                                 leftSlot = 1,
                                 rightSlot = 2,
+                                isTopRow = true,
                                 perspectiveColor = perspectiveColor,
                                 canRollNow = canRollNow,
                                 isDiceRolling = isDiceRolling,
@@ -255,6 +267,7 @@ fun LudoArenaScaffold(
                                 gameState = gameState,
                                 leftSlot = 0,
                                 rightSlot = 3,
+                                isTopRow = false,
                                 perspectiveColor = perspectiveColor,
                                 canRollNow = canRollNow,
                                 isDiceRolling = isDiceRolling,
@@ -293,6 +306,7 @@ fun LudoArenaScaffold(
                         gameState = gameState,
                         leftSlot = 1,
                         rightSlot = 2,
+                        isTopRow = true,
                         perspectiveColor = perspectiveColor,
                         canRollNow = canRollNow,
                         isDiceRolling = isDiceRolling,
@@ -332,6 +346,7 @@ fun LudoArenaScaffold(
                         gameState = gameState,
                         leftSlot = 0,
                         rightSlot = 3,
+                        isTopRow = false,
                         perspectiveColor = perspectiveColor,
                         canRollNow = canRollNow,
                         isDiceRolling = isDiceRolling,
@@ -458,6 +473,7 @@ private fun CornerHudRow(
     gameState: LudoGameState,
     leftSlot: Int,
     rightSlot: Int,
+    isTopRow: Boolean,
     perspectiveColor: LudoColor,
     canRollNow: Boolean,
     isDiceRolling: Boolean,
@@ -477,40 +493,10 @@ private fun CornerHudRow(
     val leftIsActive = leftPlayer != null && !gameState.isGameOver && leftPlayer.color == activeColor
     val rightIsActive = rightPlayer != null && !gameState.isGameOver && rightPlayer.color == activeColor
 
-    val targetLeftWeight = when {
-        leftPlayer != null && rightPlayer != null -> when {
-            leftIsActive -> 1.72f
-            rightIsActive -> 0.84f
-            else -> 1f
-        }
-        leftPlayer != null -> 1.48f
-        else -> 0.52f
-    }
-    val targetRightWeight = when {
-        leftPlayer != null && rightPlayer != null -> when {
-            rightIsActive -> 1.72f
-            leftIsActive -> 0.84f
-            else -> 1f
-        }
-        rightPlayer != null -> 1.48f
-        else -> 0.52f
-    }
-
-    val leftWeight by animateFloatAsState(
-        targetValue = targetLeftWeight,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "left_slot_weight"
-    )
-    val rightWeight by animateFloatAsState(
-        targetValue = targetRightWeight,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "right_slot_weight"
-    )
-
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val isNarrowSidebar = maxWidth < 310.dp
-        val diceWidth = if (isNarrowSidebar) 88.dp else 104.dp
-        val diceHeight = if (isNarrowSidebar) 76.dp else 84.dp
+        val isNarrow = maxWidth < 330.dp
+        val diceWidth = if (isNarrow) 60.dp else 72.dp
+        val diceHeight = if (isNarrow) 56.dp else 64.dp
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -519,68 +505,46 @@ private fun CornerHudRow(
         ) {
             if (leftPlayer != null) {
                 val rankIdx = gameState.finishOrder.indexOf(leftPlayer.color)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(leftWeight)
-                ) {
-                    PlayerHudCard(
-                        player = leftPlayer,
-                        finishedCount = gameState.finishedCount(leftPlayer.color),
-                        rank = if (rankIdx >= 0) rankIdx + 1 else null,
-                        isActive = leftIsActive,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (leftIsActive) {
-                        DiceRollerView(
-                            diceValue = gameState.diceValue,
-                            activeColor = activeColor,
-                            canRoll = canRollNow,
-                            isRolling = isDiceRolling,
-                            rollTrigger = gameState.turnNonce,
-                            playerLabel = leftPlayer.name,
-                            onRollClick = onRollClick,
-                            compact = true,
-                            compactWidth = diceWidth,
-                            compactHeight = diceHeight
-                        )
-                    }
-                }
+                CornerPlayerDock(
+                    player = leftPlayer,
+                    finishedCount = gameState.finishedCount(leftPlayer.color),
+                    rank = if (rankIdx >= 0) rankIdx + 1 else null,
+                    isActive = leftIsActive,
+                    isRightSide = false,
+                    isTopRow = isTopRow,
+                    diceValue = gameState.diceValue,
+                    canRoll = leftIsActive && canRollNow,
+                    isDiceRolling = leftIsActive && isDiceRolling,
+                    rollTrigger = gameState.turnNonce,
+                    onRollClick = onRollClick,
+                    diceWidth = diceWidth,
+                    diceHeight = diceHeight,
+                    modifier = Modifier.weight(1f)
+                )
             } else {
-                Spacer(modifier = Modifier.weight(leftWeight))
+                Spacer(modifier = Modifier.weight(1f))
             }
 
             if (rightPlayer != null) {
                 val rankIdx = gameState.finishOrder.indexOf(rightPlayer.color)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(rightWeight)
-                ) {
-                    if (rightIsActive) {
-                        DiceRollerView(
-                            diceValue = gameState.diceValue,
-                            activeColor = activeColor,
-                            canRoll = canRollNow,
-                            isRolling = isDiceRolling,
-                            rollTrigger = gameState.turnNonce,
-                            playerLabel = rightPlayer.name,
-                            onRollClick = onRollClick,
-                            compact = true,
-                            compactWidth = diceWidth,
-                            compactHeight = diceHeight
-                        )
-                    }
-                    PlayerHudCard(
-                        player = rightPlayer,
-                        finishedCount = gameState.finishedCount(rightPlayer.color),
-                        rank = if (rankIdx >= 0) rankIdx + 1 else null,
-                        isActive = rightIsActive,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                CornerPlayerDock(
+                    player = rightPlayer,
+                    finishedCount = gameState.finishedCount(rightPlayer.color),
+                    rank = if (rankIdx >= 0) rankIdx + 1 else null,
+                    isActive = rightIsActive,
+                    isRightSide = true,
+                    isTopRow = isTopRow,
+                    diceValue = gameState.diceValue,
+                    canRoll = rightIsActive && canRollNow,
+                    isDiceRolling = rightIsActive && isDiceRolling,
+                    rollTrigger = gameState.turnNonce,
+                    onRollClick = onRollClick,
+                    diceWidth = diceWidth,
+                    diceHeight = diceHeight,
+                    modifier = Modifier.weight(1f)
+                )
             } else {
-                Spacer(modifier = Modifier.weight(rightWeight))
+                Spacer(modifier = Modifier.weight(1f))
             }
         }
     }

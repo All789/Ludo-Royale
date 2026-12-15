@@ -50,9 +50,8 @@ import com.example.ui.components.findActivityForAd
 import com.google.android.gms.ads.MobileAds
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 const val ROUTE_HOME = "home"
 const val ROUTE_AUTH = "auth"
@@ -66,18 +65,26 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val appContext = applicationContext
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                MobileAds.initialize(appContext) {
-                    CoroutineScope(Dispatchers.Main).launch {
-                        InterstitialAdController.preload(appContext)
-                    }
-                }
-            } catch (_: Throwable) { }
-        }
         setContent {
             LudoRoyaleTheme {
                 var showIntro by rememberSaveable { mutableStateOf(true) }
+                var adsInitialized by rememberSaveable { mutableStateOf(false) }
+
+                LaunchedEffect(showIntro) {
+                    if (!showIntro && !adsInitialized) {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                MobileAds.initialize(appContext) {
+                                    adsInitialized = true
+                                    InterstitialAdController.preload(appContext)
+                                }
+                            }.onFailure {
+                                adsInitialized = true
+                            }
+                        }
+                    }
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -85,7 +92,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     LudoAppRoot(
                         backExitEnabled = !showIntro,
-                        showBannerAd = !showIntro
+                        showBannerAd = !showIntro && adsInitialized
                     )
                     GameIntroSplashOverlay(
                         visible = showIntro,

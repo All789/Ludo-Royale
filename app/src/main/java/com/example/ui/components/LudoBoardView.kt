@@ -170,44 +170,56 @@ fun LudoBoardView(
         result
     }
 
+    val frameShape = RoundedCornerShape(20.dp)
+    val boardInnerShape = RoundedCornerShape(14.dp)
+
     Box(
         modifier = modifier
             .aspectRatio(1f)
-            .shadow(16.dp, RoundedCornerShape(20.dp), ambientColor = Color.Black, spotColor = Color.Black)
-            .clip(RoundedCornerShape(20.dp))
-            .background(BoardFrameWood)
-            .border(2.5.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+            .shadow(18.dp, frameShape, ambientColor = Color.Black, spotColor = Color.Black)
+            .clip(frameShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(Color(0xFF1A2D50), Color(0xFF0E1B34))
+                )
+            )
+            .border(2.5.dp, GoldPrimary.copy(alpha = 0.72f), frameShape)
             .padding(6.dp)
             .testTag("ludo_board")
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(14.dp))
-                .background(BoardCream)
         ) {
             val boardWidthPx = constraints.maxWidth.toFloat()
             val boardHeightPx = constraints.maxHeight.toFloat()
             val boardSidePx = min(boardWidthPx, boardHeightPx)
             val cellSizePx = boardSidePx / LudoBoardGeometry.GRID_SIZE.toFloat()
 
-            // Static + highlight board canvas rotated so perspectiveColor sits at bottom-left
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val cell = size.minDimension / 15f
-                val pivot = Offset(size.minDimension / 2f, size.minDimension / 2f)
-                rotate(degrees = rotationTurns * 90f, pivot = pivot) {
-                    drawBoardGrid(cell, activeColor, pairedTrackCells)
-                    if (centerBurstAnim.value > 0f) {
-                        drawCenterHomeCelebration(
-                            cell = cell,
-                            progress = centerBurstAnim.value,
-                            accentColor = centerBurstColor
-                        )
+            // Clipped board surface canvas rotated so perspectiveColor sits at bottom-left
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(boardInnerShape)
+                    .background(BoardCream)
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cell = size.minDimension / 15f
+                    val pivot = Offset(size.minDimension / 2f, size.minDimension / 2f)
+                    rotate(degrees = rotationTurns * 90f, pivot = pivot) {
+                        drawBoardGrid(cell, activeColor, pairedTrackCells)
+                        if (centerBurstAnim.value > 0f) {
+                            drawCenterHomeCelebration(
+                                cell = cell,
+                                progress = centerBurstAnim.value,
+                                accentColor = centerBurstColor
+                            )
+                        }
                     }
                 }
             }
 
-            // Animated Pawn Layer
+            // Animated Pawn Layer (unclipped inner surface so tall 3D pin pawns never clip on top row)
             for (color in activeColorsSet) {
                 val progressList = gameState.tokens[color] ?: continue
                 for (tokenIdx in 0..3) {
@@ -329,38 +341,41 @@ private fun AnimatedLudoPawn(
             0f to 0f
         } else {
             val angle = (2.0 * Math.PI * stackIndex) / stackCount.toDouble()
-            val radius = if (progress == LudoBoardGeometry.PROGRESS_HOME) 0.08f else 0.19f
+            val radius = if (progress == LudoBoardGeometry.PROGRESS_HOME) 0.09f else 0.21f
             (cos(angle) * radius).toFloat() to (sin(angle) * radius).toFloat()
         }
     }
 
     val sizeScale = when {
-        progress == LudoBoardGeometry.PROGRESS_HOME -> 0.56f
+        progress == LudoBoardGeometry.PROGRESS_HOME -> 0.62f
         stackCount >= 3 -> 0.72f
-        stackCount == 2 -> 0.82f
+        stackCount == 2 -> 0.84f
         else -> 1f
     }
 
-    val touchBoxDp = 48.dp
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val pawnBoxDp = with(density) {
+        maxOf(48.dp, (cellSizePx * 1.75f).toDp())
+    }
     val (rotatedCol, rotatedRow) = LudoBoardGeometry.rotatePoint(
         col = colAnim.value + offsetXCells,
         row = rowAnim.value + offsetYCells,
         quarterTurns = rotationTurns
     )
-    val centerX = rotatedCol * cellSizePx
-    val centerY = rotatedRow * cellSizePx
+    val anchorX = rotatedCol * cellSizePx
+    val anchorY = rotatedRow * cellSizePx
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .offset {
-                val halfPx = with(this) { touchBoxDp.toPx() / 2f }
+                val halfPx = with(this) { pawnBoxDp.toPx() / 2f }
                 IntOffset(
-                    (centerX - halfPx).roundToInt(),
-                    (centerY - halfPx).roundToInt()
+                    (anchorX - halfPx).roundToInt(),
+                    (anchorY - halfPx - cellSizePx * 0.14f).roundToInt()
                 )
             }
-            .size(touchBoxDp)
+            .size(pawnBoxDp)
             .then(
                 if (isLegal) {
                     Modifier
@@ -378,8 +393,10 @@ private fun AnimatedLudoPawn(
             .testTag("pawn_${color.name.lowercase()}_$tokenIndex")
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val baseRadius = (cellSizePx * 0.36f) * sizeScale * hopScale.value
-            val c = center
+            // Large prominent 3D teardrop pin pawn anchored over the tile center
+            val headRadius = (cellSizePx * 0.415f) * sizeScale * hopScale.value
+            val headCenter = Offset(center.x, center.y - headRadius * 0.16f)
+            val tipCenter = Offset(center.x, headCenter.y + headRadius * 1.46f)
 
             val burst = goalBurst.value
             if (burst > 0f) {
@@ -391,23 +408,23 @@ private fun AnimatedLudoPawn(
                             color.primaryColor().copy(alpha = 0.28f * fade),
                             Color.Transparent
                         ),
-                        center = c,
-                        radius = baseRadius * (1.5f + 2.8f * burst)
+                        center = headCenter,
+                        radius = headRadius * (1.5f + 2.8f * burst)
                     ),
-                    radius = baseRadius * (1.5f + 2.8f * burst),
-                    center = c
+                    radius = headRadius * (1.5f + 2.8f * burst),
+                    center = headCenter
                 )
                 drawCircle(
                     color = GoldBright.copy(alpha = 0.92f * fade),
-                    radius = baseRadius * (1.1f + 2.3f * burst),
-                    center = c,
+                    radius = headRadius * (1.1f + 2.3f * burst),
+                    center = headCenter,
                     style = Stroke(width = (3.2.dp.toPx() * fade).coerceAtLeast(0.8f))
                 )
                 for (i in 0 until 8) {
                     val angle = Math.toRadians(i * 45.0 + burst * 95.0)
-                    val dist = baseRadius * (0.95f + 2.5f * burst)
-                    val sx = c.x + (dist * cos(angle)).toFloat()
-                    val sy = c.y + (dist * sin(angle)).toFloat()
+                    val dist = headRadius * (0.95f + 2.5f * burst)
+                    val sx = headCenter.x + (dist * cos(angle)).toFloat()
+                    val sy = headCenter.y + (dist * sin(angle)).toFloat()
                     val sparkleColor = when (i % 3) {
                         0 -> GoldBright
                         1 -> Color.White
@@ -415,7 +432,7 @@ private fun AnimatedLudoPawn(
                     }
                     drawStarIcon(
                         center = Offset(sx, sy),
-                        outerRadius = (baseRadius * 0.42f * (0.55f + 0.45f * fade)).coerceAtLeast(2f),
+                        outerRadius = (headRadius * 0.42f * (0.55f + 0.45f * fade)).coerceAtLeast(2f),
                         color = sparkleColor.copy(alpha = fade)
                     )
                 }
@@ -424,62 +441,150 @@ private fun AnimatedLudoPawn(
             if (isLegal) {
                 drawCircle(
                     color = GoldBright.copy(alpha = 0.42f),
-                    radius = baseRadius * 1.48f * pulseScale,
-                    center = c
+                    radius = headRadius * 1.44f * pulseScale,
+                    center = headCenter
                 )
                 drawCircle(
                     color = Color.White,
-                    radius = baseRadius * 1.24f * pulseScale,
-                    center = c,
-                    style = Stroke(width = 2.5.dp.toPx())
+                    radius = headRadius * 1.18f * pulseScale,
+                    center = headCenter,
+                    style = Stroke(width = 2.6.dp.toPx())
                 )
             } else if (progress == LudoBoardGeometry.PROGRESS_HOME) {
                 drawCircle(
                     color = GoldBright.copy(alpha = 0.85f),
-                    radius = baseRadius * 1.18f,
-                    center = c,
+                    radius = headRadius * 1.12f,
+                    center = headCenter,
                     style = Stroke(width = 1.6.dp.toPx())
                 )
             }
 
-            // Ground shadow
-            drawCircle(
-                color = Color.Black.copy(alpha = 0.34f),
-                radius = baseRadius * 0.96f,
-                center = Offset(c.x, c.y + baseRadius * 0.22f)
+            // Ground shadow oval under the pin tip
+            drawOval(
+                color = Color.Black.copy(alpha = 0.36f),
+                topLeft = Offset(tipCenter.x - headRadius * 0.62f, tipCenter.y - headRadius * 0.14f),
+                size = Size(headRadius * 1.24f, headRadius * 0.42f)
             )
 
-            // Outer pawn rim
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(color.primaryColor(), color.darkColor()),
-                    center = Offset(c.x - baseRadius * 0.25f, c.y - baseRadius * 0.25f),
-                    radius = baseRadius * 1.2f
-                ),
-                radius = baseRadius,
-                center = c
-            )
+            // Yard base ring accent under idle pawns in the yard
+            if (progress < 0) {
+                drawCircle(
+                    color = color.darkColor().copy(alpha = 0.68f),
+                    radius = headRadius * 0.72f,
+                    center = tipCenter,
+                    style = Stroke(width = (headRadius * 0.20f).coerceAtLeast(1.8f))
+                )
+            }
 
-            // White collar ring
-            drawCircle(
-                color = Color.White.copy(alpha = 0.92f),
-                radius = baseRadius * 0.72f,
-                center = c,
-                style = Stroke(width = (baseRadius * 0.16f).coerceAtLeast(1.5f))
-            )
-
-            // Inner glossy gem cap
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.75f), color.primaryColor()),
-                    center = Offset(c.x - baseRadius * 0.2f, c.y - baseRadius * 0.2f),
-                    radius = baseRadius * 0.55f
-                ),
-                radius = baseRadius * 0.52f,
-                center = c
+            drawTeardropPinPawn(
+                headCenter = headCenter,
+                headRadius = headRadius,
+                houseColor = color,
+                strokeWidthPx = (headRadius * 0.11f).coerceIn(1.5f, 3.2f)
             )
         }
     }
+}
+
+fun DrawScope.drawTeardropPinPawn(
+    headCenter: Offset,
+    headRadius: Float,
+    houseColor: LudoColor,
+    strokeWidthPx: Float = 2f
+) {
+    val cx = headCenter.x
+    val cy = headCenter.y
+    val r = headRadius
+    val tipY = cy + r * 1.46f
+
+    // Exact smooth teardrop map-pin silhouette
+    val rightAngleRad = Math.toRadians(36.0)
+    val leftAngleRad = Math.toRadians(144.0)
+    val rightJoin = Offset(
+        cx + (r * cos(rightAngleRad)).toFloat(),
+        cy + (r * sin(rightAngleRad)).toFloat()
+    )
+    val leftJoin = Offset(
+        cx + (r * cos(leftAngleRad)).toFloat(),
+        cy + (r * sin(leftAngleRad)).toFloat()
+    )
+
+    val pinPath = Path().apply {
+        moveTo(cx, tipY)
+        quadraticTo(
+            cx - r * 0.56f,
+            cy + r * 1.06f,
+            leftJoin.x,
+            leftJoin.y
+        )
+        arcTo(
+            rect = androidx.compose.ui.geometry.Rect(
+                left = cx - r,
+                top = cy - r,
+                right = cx + r,
+                bottom = cy + r
+            ),
+            startAngleDegrees = 144f,
+            sweepAngleDegrees = 252f,
+            forceMoveTo = false
+        )
+        quadraticTo(
+            cx + r * 0.56f,
+            cy + r * 1.06f,
+            cx,
+            tipY
+        )
+        close()
+    }
+
+    // Metallic silver-white 3D sculpted shell
+    drawPath(
+        path = pinPath,
+        brush = Brush.linearGradient(
+            colors = listOf(
+                Color.White,
+                Color(0xFFF1F5F9),
+                Color(0xFFCBD5E1)
+            ),
+            start = Offset(cx - r * 0.6f, cy - r * 0.9f),
+            end = Offset(cx + r * 0.7f, tipY)
+        )
+    )
+
+    // Crisp outer dark contour so the pawn pops on both cream & colored tiles
+    drawPath(
+        path = pinPath,
+        color = Color(0xFF0F172A),
+        style = Stroke(width = strokeWidthPx)
+    )
+
+    // Inner colored circular jewel base
+    val gemRadius = r * 0.63f
+    drawCircle(
+        color = Color(0xFF0F172A).copy(alpha = 0.75f),
+        radius = gemRadius + strokeWidthPx * 0.45f,
+        center = headCenter
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                houseColor.lightColor(),
+                houseColor.primaryColor(),
+                houseColor.darkColor()
+            ),
+            center = Offset(cx - gemRadius * 0.28f, cy - gemRadius * 0.28f),
+            radius = gemRadius * 1.35f
+        ),
+        radius = gemRadius,
+        center = headCenter
+    )
+
+    // Glossy white specular glint at top-left of gem
+    drawCircle(
+        color = Color.White.copy(alpha = 0.62f),
+        radius = gemRadius * 0.28f,
+        center = Offset(cx - gemRadius * 0.30f, cy - gemRadius * 0.30f)
+    )
 }
 
 private fun DrawScope.drawCenterHomeCelebration(
@@ -722,28 +827,35 @@ private fun DrawScope.drawCornerYard(
         )
     }
 
-    // Inner cream pad
-    val padMargin = cell * 0.85f
+    // Inner white yard pad
+    val padMargin = cell * 0.80f
     val padSize = yardSize - padMargin * 2f
     drawRoundRect(
-        color = BoardCream,
+        color = Color(0xFFFDFBF6),
         topLeft = Offset(x + padMargin, y + padMargin),
         size = Size(padSize, padSize),
-        cornerRadius = CornerRadius(cell * 0.55f, cell * 0.55f)
+        cornerRadius = CornerRadius(cell * 0.36f, cell * 0.36f)
+    )
+    drawRoundRect(
+        color = color.darkColor().copy(alpha = 0.32f),
+        topLeft = Offset(x + padMargin, y + padMargin),
+        size = Size(padSize, padSize),
+        cornerRadius = CornerRadius(cell * 0.36f, cell * 0.36f),
+        style = Stroke(width = 1.4.dp.toPx())
     )
 
-    // Four token base circles
+    // Four bold colored token base circles
     val slots = LudoBoardGeometry.yardTokenCenters[color].orEmpty()
     slots.forEach { (sc, sr) ->
         val center = Offset(sc * cell, sr * cell)
         drawCircle(
-            color = color.lightColor(),
-            radius = cell * 0.48f,
+            color = color.primaryColor(),
+            radius = cell * 0.52f,
             center = center
         )
         drawCircle(
-            color = color.primaryColor().copy(alpha = 0.45f),
-            radius = cell * 0.48f,
+            color = color.darkColor().copy(alpha = 0.55f),
+            radius = cell * 0.52f,
             center = center,
             style = Stroke(width = 1.6.dp.toPx())
         )

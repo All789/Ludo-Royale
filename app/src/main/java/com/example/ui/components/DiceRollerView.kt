@@ -125,75 +125,95 @@ fun DiceRollerView(
     val houseColor = activeColor.primaryColor()
 
     if (compact) {
-        val dieSize = (compactHeight - 30.dp).coerceIn(44.dp, 58.dp)
-        Surface(
-            color = TabletopCard,
-            shape = RoundedCornerShape(18.dp),
-            tonalElevation = 8.dp,
+        val showTurnArrow = canRoll || isRolling
+        val arrowOffsetDp by pulseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 5f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(520, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "arrow_bounce"
+        )
+        val dieSize = (compactHeight - 24.dp).coerceIn(42.dp, 54.dp)
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
             modifier = modifier
-                .size(width = compactWidth, height = compactHeight)
-                .graphicsLayer {
-                    scaleX = dockScale.value
-                    scaleY = dockScale.value
-                }
-                .shadow(
-                    elevation = if (canRoll) 10.dp else 4.dp,
-                    shape = RoundedCornerShape(18.dp),
-                    ambientColor = houseColor,
-                    spotColor = houseColor
-                )
-                .border(
-                    width = if (canRoll) 2.5.dp else 1.4.dp,
-                    color = if (canRoll) houseColor.copy(alpha = readyGlow) else houseColor.copy(alpha = 0.48f),
-                    shape = RoundedCornerShape(18.dp)
-                )
-                .clip(RoundedCornerShape(18.dp))
-                .clickable(enabled = canRoll && !isRolling, onClick = onRollClick)
-                .semantics {
-                    contentDescription = if (canRoll) "Roll dice for $playerLabel" else "Dice showing $displayFace"
-                }
-                .testTag("dice_roll_button")
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
+            Surface(
+                color = TabletopCard,
+                shape = RoundedCornerShape(16.dp),
+                tonalElevation = 8.dp,
                 modifier = Modifier
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                houseColor.copy(alpha = if (canRoll) 0.22f else 0.08f),
-                                TabletopCard
+                    .size(width = compactWidth, height = compactHeight)
+                    .graphicsLayer {
+                        scaleX = dockScale.value
+                        scaleY = dockScale.value
+                    }
+                    .shadow(
+                        elevation = if (canRoll) 12.dp else 5.dp,
+                        shape = RoundedCornerShape(16.dp),
+                        ambientColor = GoldBright,
+                        spotColor = GoldBright
+                    )
+                    .border(
+                        width = if (canRoll) 2.5.dp else 1.8.dp,
+                        color = if (canRoll) GoldBright.copy(alpha = readyGlow) else GoldPrimary.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(enabled = canRoll && !isRolling, onClick = onRollClick)
+                    .semantics {
+                        contentDescription = if (canRoll) "Roll dice for $playerLabel" else "Dice showing $displayFace"
+                    }
+                    .testTag("dice_roll_button")
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFF1967D2).copy(alpha = if (canRoll) 0.92f else 0.72f),
+                                    Color(0xFF0E3A7E)
+                                )
                             )
                         )
-                    )
-                    .padding(horizontal = 8.dp, vertical = 5.dp)
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
                 ) {
-                    DieFaceBox(
-                        displayFace = displayFace,
-                        houseColor = houseColor,
-                        boxSize = dieSize,
-                        cornerRadius = 13.dp,
-                        rotationZ = rotationAnim.value,
-                        scale = scaleAnim.value
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = when {
-                            isRolling -> "ROLLING"
-                            canRoll -> "TAP ROLL"
-                            diceValue in 1..6 -> "GOT $diceValue"
-                            else -> "WAIT"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (canRoll) GoldBright else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        DieFaceBox(
+                            displayFace = displayFace,
+                            houseColor = houseColor,
+                            boxSize = dieSize,
+                            cornerRadius = 11.dp,
+                            rotationZ = rotationAnim.value,
+                            scale = scaleAnim.value
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = when {
+                                isRolling -> "ROLL..."
+                                canRoll -> "TAP ROLL"
+                                diceValue in 1..6 -> "GOT $diceValue"
+                                else -> "WAIT"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (canRoll) GoldBright else Color.White.copy(alpha = 0.9f),
+                            maxLines = 1
+                        )
+                    }
                 }
+            }
+            if (showTurnArrow) {
+                Spacer(modifier = Modifier.width(arrowOffsetDp.dp))
             }
         }
         return
