@@ -97,3 +97,43 @@ data class OnlineRoom(
         )
     }
 }
+
+@Keep
+@IgnoreExtraProperties
+data class VoicePeer(
+    @DocumentId val id: String = "",
+    val uid: String = "",
+    val displayName: String = "Player",
+    val micMuted: Boolean = false,
+    val voiceJoined: Boolean = false,
+    val sessionNonce: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class VoiceSignal(
+    @DocumentId val id: String = "",
+    val fromUid: String = "",
+    val toUid: String = "",
+    val kind: String = "ICE",
+    val sdp: String = "",
+    val sdpMid: String = "",
+    val sdpMLineIndex: Long = -1L,
+    val sessionNonce: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class RoomChatMessage(
+    @DocumentId val id: String = "",
+    val senderUid: String = "",
+    val senderName: String = "Player",
+    val senderColor: String = "BLUE",
+    val text: String = "",
+    val isQuickReaction: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+

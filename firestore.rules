@@ -222,6 +222,166 @@ service cloud.firestore {
                        (isJoinRoomAction() || isLeaveWaitingRoomAction() || isStartRoomAction() || isPlayTurnAction());
 
       allow delete: if isSignedIn() && isValidId(roomId) && existing().hostUid == request.auth.uid;
+
+      // --- Subcollection helpers scoped to parent room ---
+      function roomExists() {
+        return exists(/databases/$(database)/documents/rooms/$(roomId));
+      }
+
+      function parentRoom() {
+        return get(/databases/$(database)/documents/rooms/$(roomId)).data;
+      }
+
+      function isRoomMember() {
+        return roomExists() && (request.auth.uid in parentRoom().memberUids);
+      }
+
+      function isActiveRoomMember() {
+        return isRoomMember() && parentRoom().status != 'finished';
+      }
+
+      function isRoomHost() {
+        return roomExists() && parentRoom().hostUid == request.auth.uid;
+      }
+
+      function isValidVoicePeer(data) {
+        return data.uid is string &&
+               data.uid.size() >= 1 &&
+               data.uid.size() <= 128 &&
+               data.displayName is string &&
+               data.displayName.size() >= 1 &&
+               data.displayName.size() <= 40 &&
+               data.micMuted is bool &&
+               data.voiceJoined is bool &&
+               data.sessionNonce is int &&
+               data.sessionNonce >= 0 &&
+               data.createdAt is timestamp &&
+               data.createdAt <= request.time &&
+               data.updatedAt is timestamp &&
+               data.updatedAt <= request.time;
+      }
+
+      function isValidVoiceSignal(data) {
+        return data.fromUid is string &&
+               data.fromUid.size() >= 1 &&
+               data.fromUid.size() <= 128 &&
+               data.toUid is string &&
+               data.toUid.size() >= 1 &&
+               data.toUid.size() <= 128 &&
+               data.kind in ['OFFER', 'ANSWER', 'ICE'] &&
+               data.sdp is string &&
+               data.sdp.size() <= 16384 &&
+               (data.kind == 'ICE' || data.sdp.size() >= 10) &&
+               (data.kind != 'ICE' || data.sdp.size() >= 1) &&
+               data.sdpMid is string &&
+               data.sdpMid.size() <= 64 &&
+               data.sdpMLineIndex is int &&
+               data.sdpMLineIndex >= -1 &&
+               data.sdpMLineIndex <= 32 &&
+               data.sessionNonce is int &&
+               data.sessionNonce >= 0 &&
+               data.createdAt is timestamp &&
+               data.createdAt <= request.time;
+      }
+
+      function isValidChatMessage(data) {
+        return data.senderUid is string &&
+               data.senderUid.size() >= 1 &&
+               data.senderUid.size() <= 128 &&
+               data.senderName is string &&
+               data.senderName.size() >= 1 &&
+               data.senderName.size() <= 40 &&
+               data.senderColor in ['RED', 'GREEN', 'YELLOW', 'BLUE'] &&
+               data.text is string &&
+               data.text.size() >= 1 &&
+               data.text.size() <= 160 &&
+               data.isQuickReaction is bool &&
+               data.createdAt is timestamp &&
+               data.createdAt <= request.time;
+      }
+
+      match /voicePeers/{peerUid} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(peerUid) && isRoomMember();
+        allow list: if isSignedIn() && isValidId(roomId) && isRoomMember();
+
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(peerUid) &&
+                         request.auth.uid == peerUid &&
+                         isActiveRoomMember() &&
+                         incoming().uid == request.auth.uid &&
+                         incoming().keys().hasAll(['uid', 'displayName', 'micMuted', 'voiceJoined', 'sessionNonce', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['uid', 'displayName', 'micMuted', 'voiceJoined', 'sessionNonce', 'createdAt', 'updatedAt']) &&
+                         isValidVoicePeer(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(peerUid) &&
+                         request.auth.uid == peerUid &&
+                         isActiveRoomMember() &&
+                         isValidVoicePeer(incoming()) &&
+                         incoming().uid == existing().uid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'micMuted', 'voiceJoined', 'sessionNonce', 'updatedAt']);
+
+        allow delete: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(peerUid) &&
+                         (request.auth.uid == peerUid || isRoomHost());
+      }
+
+      match /voiceSignals/{signalId} {
+        allow get: if isSignedIn() &&
+                      isValidId(roomId) &&
+                      isValidId(signalId) &&
+                      isRoomMember() &&
+                      (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+
+        allow list: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       isRoomMember() &&
+                       (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(signalId) &&
+                         isActiveRoomMember() &&
+                         incoming().fromUid == request.auth.uid &&
+                         incoming().toUid != request.auth.uid &&
+                         (incoming().toUid in parentRoom().memberUids) &&
+                         incoming().keys().hasAll(['fromUid', 'toUid', 'kind', 'sdp', 'sdpMid', 'sdpMLineIndex', 'sessionNonce', 'createdAt']) &&
+                         incoming().keys().hasOnly(['fromUid', 'toUid', 'kind', 'sdp', 'sdpMid', 'sdpMLineIndex', 'sessionNonce', 'createdAt']) &&
+                         isValidVoiceSignal(incoming());
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(signalId) &&
+                         isRoomMember() &&
+                         (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid || isRoomHost());
+      }
+
+      match /chatMessages/{messageId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(messageId) && isRoomMember();
+        allow list: if isSignedIn() && isValidId(roomId) && isRoomMember();
+
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(messageId) &&
+                         isRoomMember() &&
+                         incoming().senderUid == request.auth.uid &&
+                         incoming().keys().hasAll(['senderUid', 'senderName', 'senderColor', 'text', 'isQuickReaction', 'createdAt']) &&
+                         incoming().keys().hasOnly(['senderUid', 'senderName', 'senderColor', 'text', 'isQuickReaction', 'createdAt']) &&
+                         isValidChatMessage(incoming());
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(messageId) &&
+                         (existing().senderUid == request.auth.uid || isRoomHost());
+      }
     }
   }
 }

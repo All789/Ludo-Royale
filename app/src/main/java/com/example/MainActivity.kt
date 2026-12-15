@@ -274,6 +274,9 @@ private fun LudoNavHost(
             LocalGameScreen(
                 viewModel = localGameViewModel,
                 preferences = preferences,
+                onSoundEnabledChange = homeViewModel::setSoundEffectsEnabled,
+                onSoundVolumeChange = homeViewModel::setSoundVolume,
+                onHapticsChange = homeViewModel::setHapticsEnabled,
                 onExitMatch = {
                     if (navController.currentBackStackEntry?.destination?.route == ROUTE_LOCAL_GAME) {
                         navController.popBackStack()
@@ -330,8 +333,10 @@ private fun LudoNavHost(
                         initializer {
                             val app = checkNotNull(this[APPLICATION_KEY])
                             OnlineGameViewModel(
+                                appContext = app.applicationContext,
                                 repository = LudoRepository(app),
                                 currentUserId = currentUserId,
+                                currentUserName = initialDisplayName,
                                 roomId = roomId
                             )
                         }
@@ -341,6 +346,9 @@ private fun LudoNavHost(
                     viewModel = onlineGameViewModel,
                     currentUserId = currentUserId,
                     preferences = preferences,
+                    onSoundEnabledChange = homeViewModel::setSoundEffectsEnabled,
+                    onSoundVolumeChange = homeViewModel::setSoundVolume,
+                    onHapticsChange = homeViewModel::setHapticsEnabled,
                     onExitRoom = {
                         if (navController.currentBackStackEntry?.destination?.route == ROUTE_ONLINE_GAME) {
                             navController.popBackStack()

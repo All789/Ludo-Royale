@@ -3,6 +3,7 @@ package com.example.data.local
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -13,7 +14,8 @@ private val Context.settingsDataStore by preferencesDataStore(name = "ludo_setti
 data class LudoPreferences(
     val hapticsEnabled: Boolean = true,
     val autoMoveSingleChoice: Boolean = true,
-    val soundEffectsEnabled: Boolean = true
+    val soundEffectsEnabled: Boolean = true,
+    val soundVolume: Float = 0.90f
 )
 
 data class GuestStats(
@@ -27,6 +29,7 @@ class SettingsRepository(private val context: Context) {
     private val hapticsKey = booleanPreferencesKey("haptics_enabled")
     private val autoMoveKey = booleanPreferencesKey("auto_move_single")
     private val soundKey = booleanPreferencesKey("sound_enabled")
+    private val soundVolumeKey = floatPreferencesKey("sound_volume")
 
     private val guestWinsKey = longPreferencesKey("guest_wins")
     private val guestGamesKey = longPreferencesKey("guest_games_played")
@@ -36,7 +39,8 @@ class SettingsRepository(private val context: Context) {
         LudoPreferences(
             hapticsEnabled = prefs[hapticsKey] ?: true,
             autoMoveSingleChoice = prefs[autoMoveKey] ?: true,
-            soundEffectsEnabled = prefs[soundKey] ?: true
+            soundEffectsEnabled = prefs[soundKey] ?: true,
+            soundVolume = (prefs[soundVolumeKey] ?: 0.90f).coerceIn(0f, 1f)
         )
     }
 
@@ -58,6 +62,11 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setSoundEffectsEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { it[soundKey] = enabled }
+    }
+
+    suspend fun setSoundVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        context.settingsDataStore.edit { it[soundVolumeKey] = clamped }
     }
 
     suspend fun recordGuestMatchStats(won: Boolean, capturesEarned: Int) {

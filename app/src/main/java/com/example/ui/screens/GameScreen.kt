@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -25,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,10 +65,12 @@ import com.example.ui.components.InterstitialAdController
 import com.example.ui.components.LudoBoardView
 import com.example.ui.components.LudoSoundPlayer
 import com.example.ui.components.RulesSheet
+import com.example.ui.components.SoundVolumeControlCard
 import com.example.ui.components.WinnerPodiumDialog
 import com.example.ui.components.findActivityForAd
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.TabletopCard
+import com.example.ui.theme.TabletopElevated
 import com.example.ui.theme.TabletopMidnight
 import com.example.viewmodel.LocalGameViewModel
 
@@ -72,6 +78,9 @@ import com.example.viewmodel.LocalGameViewModel
 fun LocalGameScreen(
     viewModel: LocalGameViewModel,
     preferences: LudoPreferences,
+    onSoundEnabledChange: (Boolean) -> Unit = {},
+    onSoundVolumeChange: (Float) -> Unit = {},
+    onHapticsChange: (Boolean) -> Unit = {},
     onExitMatch: () -> Unit
 ) {
     val gameState by viewModel.gameState.collectAsStateWithLifecycle()
@@ -108,7 +117,10 @@ fun LocalGameScreen(
         onRollClick = viewModel::rollDice,
         onTokenClick = viewModel::selectToken,
         onPlayAgain = viewModel::rematch,
-        onExitConfirmed = onExitMatch
+        onExitConfirmed = onExitMatch,
+        onSoundEnabledChange = onSoundEnabledChange,
+        onSoundVolumeChange = onSoundVolumeChange,
+        onHapticsChange = onHapticsChange
     )
 }
 
@@ -126,7 +138,12 @@ fun LudoArenaScaffold(
     onPlayAgain: () -> Unit,
     onExitConfirmed: () -> Unit,
     perspectiveColor: LudoColor = LudoColor.BLUE,
-    extraHeaderBadge: String? = null
+    extraHeaderBadge: String? = null,
+    onSoundEnabledChange: (Boolean) -> Unit = {},
+    onSoundVolumeChange: (Float) -> Unit = {},
+    onHapticsChange: (Boolean) -> Unit = {},
+    bottomControlsSlot: (@Composable () -> Unit)? = null,
+    overlaySlot: (@Composable BoxScope.() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivityForAd() }
@@ -137,6 +154,7 @@ fun LudoArenaScaffold(
     }
 
     var showRules by remember { mutableStateOf(false) }
+    var showAudioDialog by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var winnerDismissed by remember(gameState.turnNonce, gameState.isGameOver) { mutableStateOf(false) }
 
@@ -154,10 +172,10 @@ fun LudoArenaScaffold(
     // Tactile feedback on roll, capture, win
     LaunchedEffect(gameState.turnNonce) {
         if (gameState.isGameOver) {
-            soundPlayer.playWin(preferences.soundEffectsEnabled)
+            soundPlayer.playWin(preferences.soundEffectsEnabled, preferences.soundVolume)
             if (preferences.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         } else if (gameState.lastMove?.capturedTokens?.isNotEmpty() == true) {
-            soundPlayer.playCapture(preferences.soundEffectsEnabled)
+            soundPlayer.playCapture(preferences.soundEffectsEnabled, preferences.soundVolume)
             if (preferences.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
@@ -223,9 +241,9 @@ fun LudoArenaScaffold(
                                 if (preferences.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onTokenClick(idx)
                             },
-                            onHopSound = { soundPlayer.playHop(preferences.soundEffectsEnabled) },
+                            onHopSound = { soundPlayer.playHop(preferences.soundEffectsEnabled, preferences.soundVolume) },
                             onHomeGoalSound = {
-                                soundPlayer.playHomeGoal(preferences.soundEffectsEnabled)
+                                soundPlayer.playHomeGoal(preferences.soundEffectsEnabled, preferences.soundVolume)
                                 if (preferences.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             },
                             modifier = Modifier.padding(4.dp)
@@ -242,9 +260,11 @@ fun LudoArenaScaffold(
                         ArenaTopBar(
                             title = title,
                             extraBadge = extraHeaderBadge,
+                            isAudioActive = preferences.soundEffectsEnabled && preferences.soundVolume > 0.01f,
                             onBackClick = {
                                 if (gameState.isGameOver) onExitConfirmed() else showExitConfirm = true
                             },
+                            onAudioClick = { showAudioDialog = true },
                             onRulesClick = { showRules = true }
                         )
 
@@ -258,7 +278,7 @@ fun LudoArenaScaffold(
                                 canRollNow = canRollNow,
                                 isDiceRolling = isDiceRolling,
                                 onRollClick = {
-                                    soundPlayer.playDiceRoll(preferences.soundEffectsEnabled)
+                                    soundPlayer.playDiceRoll(preferences.soundEffectsEnabled, preferences.soundVolume)
                                     if (preferences.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onRollClick()
                                 }
@@ -272,7 +292,7 @@ fun LudoArenaScaffold(
                                 canRollNow = canRollNow,
                                 isDiceRolling = isDiceRolling,
                                 onRollClick = {
-                                    soundPlayer.playDiceRoll(preferences.soundEffectsEnabled)
+                                    soundPlayer.playDiceRoll(preferences.soundEffectsEnabled, preferences.soundVolume)
                                     if (preferences.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onRollClick()
                                 }
@@ -280,6 +300,11 @@ fun LudoArenaScaffold(
                         }
 
                         StatusBanner(message = gameState.statusMessage)
+
+                        if (bottomControlsSlot != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            bottomControlsSlot()
+                        }
                     }
                 }
             } else {
@@ -295,9 +320,11 @@ fun LudoArenaScaffold(
                     ArenaTopBar(
                         title = title,
                         extraBadge = extraHeaderBadge,
+                        isAudioActive = preferences.soundEffectsEnabled && preferences.soundVolume > 0.01f,
                         onBackClick = {
                             if (gameState.isGameOver) onExitConfirmed() else showExitConfirm = true
                         },
+                        onAudioClick = { showAudioDialog = true },
                         onRulesClick = { showRules = true }
                     )
 
@@ -311,7 +338,7 @@ fun LudoArenaScaffold(
                         canRollNow = canRollNow,
                         isDiceRolling = isDiceRolling,
                         onRollClick = {
-                            soundPlayer.playDiceRoll(preferences.soundEffectsEnabled)
+                            soundPlayer.playDiceRoll(preferences.soundEffectsEnabled, preferences.soundVolume)
                             if (preferences.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onRollClick()
                         }
@@ -333,9 +360,9 @@ fun LudoArenaScaffold(
                                 if (preferences.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onTokenClick(idx)
                             },
-                            onHopSound = { soundPlayer.playHop(preferences.soundEffectsEnabled) },
+                            onHopSound = { soundPlayer.playHop(preferences.soundEffectsEnabled, preferences.soundVolume) },
                             onHomeGoalSound = {
-                                soundPlayer.playHomeGoal(preferences.soundEffectsEnabled)
+                                soundPlayer.playHomeGoal(preferences.soundEffectsEnabled, preferences.soundVolume)
                                 if (preferences.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
                         )
@@ -351,7 +378,7 @@ fun LudoArenaScaffold(
                         canRollNow = canRollNow,
                         isDiceRolling = isDiceRolling,
                         onRollClick = {
-                            soundPlayer.playDiceRoll(preferences.soundEffectsEnabled)
+                            soundPlayer.playDiceRoll(preferences.soundEffectsEnabled, preferences.soundVolume)
                             if (preferences.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onRollClick()
                         }
@@ -360,10 +387,19 @@ fun LudoArenaScaffold(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     StatusBanner(message = gameState.statusMessage)
+
+                    if (bottomControlsSlot != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        bottomControlsSlot()
+                    }
                 }
             }
         }
     }
+
+        if (overlaySlot != null) {
+            overlaySlot()
+        }
 
         if (gameState.isGameOver && !winnerDismissed) {
             WinnerPodiumDialog(
@@ -383,6 +419,65 @@ fun LudoArenaScaffold(
 
     if (showRules) {
         RulesSheet(onDismiss = { showRules = false })
+    }
+
+    if (showAudioDialog) {
+        AlertDialog(
+            onDismissRequest = { showAudioDialog = false },
+            containerColor = TabletopElevated,
+            title = {
+                Text(
+                    text = "Audio & Feel",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Sound Effects",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = preferences.soundEffectsEnabled,
+                            onCheckedChange = onSoundEnabledChange
+                        )
+                    }
+                    SoundVolumeControlCard(
+                        soundEnabled = preferences.soundEffectsEnabled,
+                        volume = preferences.soundVolume,
+                        onVolumeChange = onSoundVolumeChange,
+                        onPreviewSound = { vol -> soundPlayer.playDiceRoll(true, vol) }
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Tactile Haptics",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = preferences.hapticsEnabled,
+                            onCheckedChange = onHapticsChange
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAudioDialog = false }) {
+                    Text("Done", color = GoldBright, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 
     if (showExitConfirm) {
@@ -419,7 +514,9 @@ fun LudoArenaScaffold(
 private fun ArenaTopBar(
     title: String,
     extraBadge: String?,
+    isAudioActive: Boolean,
     onBackClick: () -> Unit,
+    onAudioClick: () -> Unit,
     onRulesClick: () -> Unit
 ) {
     Row(
@@ -457,6 +554,16 @@ private fun ArenaTopBar(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }
+        }
+        IconButton(
+            onClick = onAudioClick,
+            modifier = Modifier.testTag("game_audio_button")
+        ) {
+            Icon(
+                imageVector = if (isAudioActive) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                contentDescription = stringResource(R.string.sound_settings_cd),
+                tint = if (isAudioActive) GoldBright else Color.White.copy(alpha = 0.72f)
+            )
         }
         IconButton(onClick = onRulesClick) {
             Icon(

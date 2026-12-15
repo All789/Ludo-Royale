@@ -55,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,7 +85,9 @@ import com.example.domain.ludo.PlayerConfig
 import com.example.domain.ludo.PlayerType
 import com.example.ui.components.AdMobBannerBar
 import com.example.ui.components.AdMobExitDialogAd
+import com.example.ui.components.LudoSoundPlayer
 import com.example.ui.components.RulesSheet
+import com.example.ui.components.SoundVolumeControlCard
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LudoBlue
@@ -497,6 +500,7 @@ fun HomeScreen(
             preferences = preferences,
             onHapticsChange = homeViewModel::setHapticsEnabled,
             onSoundChange = homeViewModel::setSoundEffectsEnabled,
+            onSoundVolumeChange = homeViewModel::setSoundVolume,
             onAutoMoveChange = homeViewModel::setAutoMoveSingleChoice,
             onOpenContact = {
                 showSettings = false
@@ -736,12 +740,18 @@ private fun SettingsBottomSheet(
     preferences: LudoPreferences,
     onHapticsChange: (Boolean) -> Unit,
     onSoundChange: (Boolean) -> Unit,
+    onSoundVolumeChange: (Float) -> Unit,
     onAutoMoveChange: (Boolean) -> Unit,
     onOpenContact: () -> Unit,
     onOpenPrivacy: () -> Unit,
     onOpenWebsite: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val previewPlayer = remember { LudoSoundPlayer() }
+    DisposableEffect(Unit) {
+        onDispose { previewPlayer.release() }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = TabletopNavy
@@ -750,6 +760,7 @@ private fun SettingsBottomSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
                 .navigationBarsPadding()
@@ -768,9 +779,15 @@ private fun SettingsBottomSheet(
             )
             SettingToggleRow(
                 title = "Sound Effects",
-                subtitle = "Play soft board clicks, captures, and win chimes",
+                subtitle = "Play crisp board clicks, captures, and win chimes",
                 checked = preferences.soundEffectsEnabled,
                 onCheckedChange = onSoundChange
+            )
+            SoundVolumeControlCard(
+                soundEnabled = preferences.soundEffectsEnabled,
+                volume = preferences.soundVolume,
+                onVolumeChange = onSoundVolumeChange,
+                onPreviewSound = { vol -> previewPlayer.playDiceRoll(true, vol) }
             )
             SettingToggleRow(
                 title = "Auto-Move Single Option",

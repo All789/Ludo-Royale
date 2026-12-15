@@ -30,4 +30,19 @@
     <string name="exit_dialog_stay">Stay &amp; Play</string>
     <string name="exit_dialog_confirm">Exit App</string>
     <string name="exit_dialog_ad_label">Sponsored</string>
+    <string name="sound_volume_title">Sound Volume</string>
+    <string name="sound_volume_subtitle">Adjust dice, hop, capture, and win audio level</string>
+    <string name="sound_settings_cd">Audio and sound volume</string>
+    <string name="sound_preview_button">Test Sound</string>
+    <string name="voice_join_button">Join Voice</string>
+    <string name="voice_leave_button">Leave Voice</string>
+    <string name="voice_live_badge">Voice Live (%1$d)</string>
+    <string name="voice_mic_mute_cd">Mute microphone</string>
+    <string name="voice_mic_unmute_cd">Unmute microphone</string>
+    <string name="voice_speaker_cd">Toggle speakerphone</string>
+    <string name="voice_permission_denied">Microphone permission is required for live voice chat. You can still use Quick Chat below.</string>
+    <string name="online_chat_cd">Open room chat and reactions</string>
+    <string name="online_chat_title">Room Chat &amp; Reactions</string>
+    <string name="online_chat_hint">Type a short message…</string>
+    <string name="online_chat_send_cd">Send message</string>
 </resources>

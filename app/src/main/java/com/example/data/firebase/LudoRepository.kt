@@ -14,6 +14,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import java.util.UUID
 import kotlin.random.Random
 
 class LudoRepository(
@@ -462,6 +464,276 @@ class LudoRepository(
             handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
+    }
+
+    fun observeVoicePeers(roomId: String): Flow<List<VoicePeer>> = flow {
+        val firestore = requireDb()
+        val uid = requireUserId()
+        val cleanId = sanitizeRoomId(roomId)
+        val path = "rooms/$cleanId/voicePeers"
+        emitAll(
+            firestore.collection("rooms").document(cleanId)
+                .collection("voicePeers")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        VoicePeer::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.displayName.lowercase() }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val toLog = firestoreError ?: (error as? Exception)
+                    if (toLog != null && auth?.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun upsertVoicePeer(
+        roomId: String,
+        displayName: String,
+        micMuted: Boolean,
+        voiceJoined: Boolean,
+        sessionNonce: Long
+    ): Result<Unit> {
+        val cleanId = sanitizeRoomId(roomId)
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        val docPath = "rooms/$cleanId/voicePeers/$uid"
+        return try {
+            val firestore = requireDb()
+            val docRef = firestore.collection("rooms").document(cleanId)
+                .collection("voicePeers").document(uid)
+            val safeName = displayName.trim().ifBlank { "Player" }.take(40)
+            val safeNonce = sessionNonce.coerceAtLeast(0L)
+            val existingSnap = docRef.get().await()
+            if (existingSnap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "displayName" to safeName,
+                        "micMuted" to micMuted,
+                        "voiceJoined" to voiceJoined,
+                        "sessionNonce" to safeNonce,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "uid" to uid,
+                        "displayName" to safeName,
+                        "micMuted" to micMuted,
+                        "voiceJoined" to voiceJoined,
+                        "sessionNonce" to safeNonce,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removeVoicePeer(roomId: String): Result<Unit> {
+        val cleanId = sanitizeRoomId(roomId)
+        val uid = auth?.currentUser?.uid ?: return Result.success(Unit)
+        val docPath = "rooms/$cleanId/voicePeers/$uid"
+        return try {
+            val firestore = requireDb()
+            firestore.collection("rooms").document(cleanId)
+                .collection("voicePeers").document(uid)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    fun observeIncomingVoiceSignals(roomId: String): Flow<List<VoiceSignal>> = flow {
+        val firestore = requireDb()
+        val uid = requireUserId()
+        val cleanId = sanitizeRoomId(roomId)
+        val path = "rooms/$cleanId/voiceSignals"
+        emitAll(
+            firestore.collection("rooms").document(cleanId)
+                .collection("voiceSignals")
+                .whereEqualTo("toUid", uid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        VoiceSignal::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.createdAt?.toDate()?.time ?: 0L }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val toLog = firestoreError ?: (error as? Exception)
+                    if (toLog != null && auth?.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun sendVoiceSignal(
+        roomId: String,
+        toUid: String,
+        kind: String,
+        sdp: String,
+        sdpMid: String,
+        sdpMLineIndex: Int,
+        sessionNonce: Long
+    ): Result<Unit> {
+        val cleanId = sanitizeRoomId(roomId)
+        val signalId = UUID.randomUUID().toString()
+        val docPath = "rooms/$cleanId/voiceSignals/$signalId"
+        return try {
+            val firestore = requireDb()
+            val uid = requireUserId()
+            require(toUid.isNotBlank() && toUid != uid) { "Invalid signal recipient" }
+            val safeSdp = sdp.take(16384)
+            if (kind == "ICE" && safeSdp.isEmpty()) {
+                return Result.success(Unit)
+            }
+            val payload = mapOf(
+                "fromUid" to uid,
+                "toUid" to toUid,
+                "kind" to kind,
+                "sdp" to safeSdp,
+                "sdpMid" to sdpMid.take(64),
+                "sdpMLineIndex" to sdpMLineIndex.coerceIn(-1, 32).toLong(),
+                "sessionNonce" to sessionNonce.coerceAtLeast(0L),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            firestore.collection("rooms").document(cleanId)
+                .collection("voiceSignals").document(signalId)
+                .set(payload)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteVoiceSignal(roomId: String, signalId: String): Result<Unit> {
+        val cleanId = sanitizeRoomId(roomId)
+        val docPath = "rooms/$cleanId/voiceSignals/$signalId"
+        return try {
+            val firestore = requireDb()
+            requireUserId()
+            if (!signalId.matches(Regex("^[A-Za-z0-9_\\-]{1,128}$"))) {
+                return Result.success(Unit)
+            }
+            firestore.collection("rooms").document(cleanId)
+                .collection("voiceSignals").document(signalId)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    fun observeChatMessages(roomId: String): Flow<List<RoomChatMessage>> = flow {
+        val firestore = requireDb()
+        val uid = requireUserId()
+        val cleanId = sanitizeRoomId(roomId)
+        val path = "rooms/$cleanId/chatMessages"
+        emitAll(
+            firestore.collection("rooms").document(cleanId)
+                .collection("chatMessages")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(40)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        RoomChatMessage::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).reversed()
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val toLog = firestoreError ?: (error as? Exception)
+                    if (toLog != null && auth?.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun sendChatMessage(
+        roomId: String,
+        senderName: String,
+        senderColor: LudoColor,
+        rawText: String,
+        isQuickReaction: Boolean
+    ): Result<Unit> {
+        val cleanId = sanitizeRoomId(roomId)
+        val messageId = UUID.randomUUID().toString()
+        val docPath = "rooms/$cleanId/chatMessages/$messageId"
+        return try {
+            val firestore = requireDb()
+            val uid = requireUserId()
+            val safeText = rawText.trim().take(160)
+            require(safeText.isNotEmpty()) { "Message cannot be empty" }
+            val safeName = senderName.trim().ifBlank { "Player" }.take(40)
+            val payload = mapOf(
+                "senderUid" to uid,
+                "senderName" to safeName,
+                "senderColor" to senderColor.name,
+                "text" to safeText,
+                "isQuickReaction" to isQuickReaction,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            firestore.collection("rooms").document(cleanId)
+                .collection("chatMessages").document(messageId)
+                .set(payload)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    private fun sanitizeRoomId(roomId: String): String {
+        val cleanId = roomId.trim().uppercase()
+        require(cleanId.matches(Regex("^[A-Za-z0-9_\\-]{1,128}$"))) { "Invalid room code" }
+        return cleanId
     }
 
     private fun generateRoomCode(): String {

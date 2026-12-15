@@ -175,6 +175,10 @@ class HomeViewModel(
         viewModelScope.launch { settingsRepository.setSoundEffectsEnabled(enabled) }
     }
 
+    fun setSoundVolume(volume: Float) {
+        viewModelScope.launch { settingsRepository.setSoundVolume(volume) }
+    }
+
     fun setAutoMoveSingleChoice(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setAutoMoveSingleChoice(enabled) }
     }

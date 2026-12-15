@@ -244,3 +244,150 @@ test("OnlineRoom: create, join, start, turn enforcement, terminal lock, and list
     })
   );
 });
+
+test("VoicePeers, VoiceSignals & RoomChatMessages: room-member isolation, validation, and non-member denial", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const created = new Date(Date.now() - 5000);
+
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("RMVOICE1").set({
+      hostUid: ALICE_UID,
+      status: "waiting",
+      publicRoom: false,
+      maxPlayers: 2,
+      memberUids: [ALICE_UID],
+      playerNames: ["Alice"],
+      playerColors: ["RED"],
+      tokenPositions: initialTokens(),
+      currentTurnIndex: 0,
+      turnPhase: "ROLL",
+      lastDice: 0,
+      consecutiveSixes: 0,
+      lastActionText: "Alice created the room",
+      finishOrderUids: [],
+      turnNonce: 0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("RMVOICE1").update({
+      memberUids: [ALICE_UID, BOB_UID],
+      playerNames: ["Alice", "Bob"],
+      playerColors: ["RED", "YELLOW"],
+      lastActionText: "Bob joined",
+      updatedAt: new Date(Date.now() - 4000),
+    })
+  );
+
+  // VoicePeer create & update for members; denied for cross-user and outsider Charlie
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("RMVOICE1").collection("voicePeers").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice",
+      micMuted: false,
+      voiceJoined: true,
+      sessionNonce: 1,
+      createdAt: new Date(Date.now() - 3000),
+      updatedAt: new Date(Date.now() - 3000),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("RMVOICE1").collection("voicePeers").doc(ALICE_UID).update({
+      micMuted: true,
+      updatedAt: new Date(Date.now() - 2500),
+    })
+  );
+  await assertFails(
+    bobDb.collection("rooms").doc("RMVOICE1").collection("voicePeers").doc(ALICE_UID).update({
+      micMuted: false,
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+  await assertFails(
+    charlieDb.collection("rooms").doc("RMVOICE1").collection("voicePeers").get()
+  );
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("RMVOICE1").collection("voicePeers").get()
+  );
+
+  // VoiceSignal create, scoped query, consume/delete, and rejection of spoofing/outsiders
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("RMVOICE1").collection("voiceSignals").doc("sig_1").set({
+      fromUid: ALICE_UID,
+      toUid: BOB_UID,
+      kind: "OFFER",
+      sdp: "v=0\no=- 12345 2 IN IP4 127.0.0.1\ns=-\nt=0 0\n",
+      sdpMid: "",
+      sdpMLineIndex: -1,
+      sessionNonce: 1,
+      createdAt: new Date(Date.now() - 2000),
+    })
+  );
+  // Bob can query signals addressed to him; unfiltered list without filter fails if outsider or unauthorized
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("RMVOICE1").collection("voiceSignals").where("toUid", "==", BOB_UID).get()
+  );
+  await assertFails(
+    charlieDb.collection("rooms").doc("RMVOICE1").collection("voiceSignals").where("toUid", "==", BOB_UID).get()
+  );
+  // Cannot spoof sender UID or send to non-member Charlie
+  await assertFails(
+    bobDb.collection("rooms").doc("RMVOICE1").collection("voiceSignals").doc("sig_spoof").set({
+      fromUid: ALICE_UID,
+      toUid: BOB_UID,
+      kind: "ICE",
+      sdp: "candidate:1 1 UDP 2122252543 192.0.2.1 54400 typ host",
+      sdpMid: "0",
+      sdpMLineIndex: 0,
+      sessionNonce: 1,
+      createdAt: new Date(Date.now() - 1800),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("rooms").doc("RMVOICE1").collection("voiceSignals").doc("sig_outsider").set({
+      fromUid: ALICE_UID,
+      toUid: CHARLIE_UID,
+      kind: "ICE",
+      sdp: "candidate:1 1 UDP 2122252543 192.0.2.1 54400 typ host",
+      sdpMid: "0",
+      sdpMLineIndex: 0,
+      sessionNonce: 1,
+      createdAt: new Date(Date.now() - 1800),
+    })
+  );
+  // Bob (recipient) can delete consumed signal
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("RMVOICE1").collection("voiceSignals").doc("sig_1").delete()
+  );
+
+  // RoomChatMessage create, list by members, reject unauth/outsider/immutable update
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("RMVOICE1").collection("chatMessages").doc("msg_1").set({
+      senderUid: BOB_UID,
+      senderName: "Bob",
+      senderColor: "YELLOW",
+      text: "Nice move! 🎲",
+      isQuickReaction: true,
+      createdAt: new Date(Date.now() - 1500),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("RMVOICE1").collection("chatMessages").orderBy("createdAt", "desc").get()
+  );
+  await assertFails(
+    charlieDb.collection("rooms").doc("RMVOICE1").collection("chatMessages").get()
+  );
+  await assertFails(
+    unauthDb.collection("rooms").doc("RMVOICE1").collection("chatMessages").get()
+  );
+  await assertFails(
+    bobDb.collection("rooms").doc("RMVOICE1").collection("chatMessages").doc("msg_1").update({
+      text: "Edited",
+    })
+  );
+});

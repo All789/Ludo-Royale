@@ -147,6 +147,144 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "VoicePeer": {
+      "title": "VoicePeer",
+      "description": "Live voice chat participation and mute status for a room member.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Authenticated UID of the voice participant."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the voice badge."
+        },
+        "micMuted": {
+          "type": "boolean",
+          "description": "Whether the participant's local microphone is muted."
+        },
+        "voiceJoined": {
+          "type": "boolean",
+          "description": "Whether the participant currently has WebRTC voice active."
+        },
+        "sessionNonce": {
+          "type": "integer",
+          "description": "Incrementing session counter for WebRTC renegotiation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "micMuted",
+        "voiceJoined",
+        "sessionNonce",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VoiceSignal": {
+      "title": "VoiceSignal",
+      "description": "Immutable WebRTC SDP offer/answer or ICE candidate signal between two room members.",
+      "type": "object",
+      "properties": {
+        "fromUid": {
+          "type": "string",
+          "description": "UID of the sender."
+        },
+        "toUid": {
+          "type": "string",
+          "description": "UID of the recipient room member."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["OFFER", "ANSWER", "ICE"],
+          "description": "WebRTC signal payload type."
+        },
+        "sdp": {
+          "type": "string",
+          "description": "SDP string or serialized ICE candidate string."
+        },
+        "sdpMid": {
+          "type": "string",
+          "description": "Media stream ID for ICE candidates."
+        },
+        "sdpMLineIndex": {
+          "type": "integer",
+          "description": "Media line index for ICE candidates (-1 when unused)."
+        },
+        "sessionNonce": {
+          "type": "integer",
+          "description": "Sender voice session nonce to ignore stale signals."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "fromUid",
+        "toUid",
+        "kind",
+        "sdp",
+        "sdpMid",
+        "sdpMLineIndex",
+        "sessionNonce",
+        "createdAt"
+      ]
+    },
+    "RoomChatMessage": {
+      "title": "RoomChatMessage",
+      "description": "Live text message or quick emoji reaction sent inside an online Ludo room.",
+      "type": "object",
+      "properties": {
+        "senderUid": {
+          "type": "string",
+          "description": "Authenticated UID of the message sender."
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Sender display name."
+        },
+        "senderColor": {
+          "type": "string",
+          "enum": ["RED", "GREEN", "YELLOW", "BLUE"],
+          "description": "Sender Ludo house color."
+        },
+        "text": {
+          "type": "string",
+          "description": "Message or quick reaction text (1..160 chars)."
+        },
+        "isQuickReaction": {
+          "type": "boolean",
+          "description": "True if sent as a one-tap quick phrase or emoji."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Message timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "senderUid",
+        "senderName",
+        "senderColor",
+        "text",
+        "isQuickReaction",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -161,6 +299,24 @@
         "$ref": "#/entities/OnlineRoom"
       },
       "description": "Online multiplayer Ludo rooms synchronized in real time."
+    },
+    "/rooms/{roomId}/voicePeers/{peerUid}": {
+      "schema": {
+        "$ref": "#/entities/VoicePeer"
+      },
+      "description": "Live voice participation and mute states for members of an online room."
+    },
+    "/rooms/{roomId}/voiceSignals/{signalId}": {
+      "schema": {
+        "$ref": "#/entities/VoiceSignal"
+      },
+      "description": "WebRTC offer, answer, and ICE signaling messages scoped to room members."
+    },
+    "/rooms/{roomId}/chatMessages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/RoomChatMessage"
+      },
+      "description": "Real-time quick chat and emoji reactions inside an online room."
     }
   }
 }

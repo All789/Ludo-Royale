@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,18 +46,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.firebase.OnlineRoom
+import com.example.data.firebase.VoicePeer
 import com.example.data.local.LudoPreferences
+import com.example.data.voice.VoiceEngineState
 import com.example.domain.ludo.LudoColor
 import com.example.domain.ludo.LudoEngine
 import com.example.domain.ludo.TurnPhase
+import com.example.ui.components.FloatingChatBubbleBanner
+import com.example.ui.components.OnlineChatDialog
+import com.example.ui.components.OnlineVoiceAndChatBar
 import com.example.ui.components.primaryColor
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
@@ -66,11 +79,55 @@ fun OnlineGameScreen(
     viewModel: OnlineGameViewModel,
     currentUserId: String,
     preferences: LudoPreferences,
+    onSoundEnabledChange: (Boolean) -> Unit = {},
+    onSoundVolumeChange: (Float) -> Unit = {},
+    onHapticsChange: (Boolean) -> Unit = {},
     onExitRoom: () -> Unit
 ) {
+    val context = LocalContext.current
     val roomUiState by viewModel.roomState.collectAsStateWithLifecycle()
     val isDiceRolling by viewModel.isDiceRolling.collectAsStateWithLifecycle()
     val actionError by viewModel.actionError.collectAsStateWithLifecycle()
+    val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
+    val voicePeers by viewModel.voicePeers.collectAsStateWithLifecycle()
+    val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
+    val latestToastChat by viewModel.latestToastChat.collectAsStateWithLifecycle()
+
+    var showChatDialog by remember { mutableStateOf(false) }
+    var micPermissionDenied by remember { mutableStateOf(false) }
+    var pendingVoiceRoom by remember { mutableStateOf<OnlineRoom?>(null) }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            micPermissionDenied = false
+            pendingVoiceRoom?.let { room ->
+                viewModel.joinVoiceChat(room)
+            }
+        } else {
+            micPermissionDenied = true
+        }
+        pendingVoiceRoom = null
+    }
+
+    val handleToggleVoiceJoin: (OnlineRoom) -> Unit = { room ->
+        if (voiceState.isActive) {
+            viewModel.leaveVoiceChat()
+        } else {
+            val hasPermission = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPermission) {
+                micPermissionDenied = false
+                viewModel.joinVoiceChat(room)
+            } else {
+                pendingVoiceRoom = room
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
 
     when (val state = roomUiState) {
         is UiState.Loading -> {
@@ -130,10 +187,21 @@ fun OnlineGameScreen(
                 WaitingRoomLobby(
                     room = room,
                     currentUserId = currentUserId,
+                    voiceState = voiceState,
+                    voicePeers = voicePeers,
+                    micPermissionDenied = micPermissionDenied,
                     errorText = actionError,
+                    onToggleVoiceJoin = { handleToggleVoiceJoin(room) },
+                    onToggleMute = { viewModel.toggleMicMute(room) },
+                    onToggleSpeaker = viewModel::toggleSpeakerphone,
+                    onOpenChat = { showChatDialog = true },
+                    onSendQuickEmoji = { emoji -> viewModel.sendChatMessage(room, emoji, true) },
                     onStartMatch = { viewModel.startRoom(room) },
                     onLeaveRoom = { viewModel.leaveWaitingRoom(onExitRoom) },
-                    onBack = onExitRoom
+                    onBack = {
+                        viewModel.leaveVoiceChat()
+                        onExitRoom()
+                    }
                 )
             } else {
                 val domainState = remember(room) { room.toLudoGameState() }
@@ -163,7 +231,59 @@ fun OnlineGameScreen(
                     onRollClick = { viewModel.rollDice(room) },
                     onTokenClick = { tokenIdx -> viewModel.selectToken(room, tokenIdx) },
                     onPlayAgain = {},
-                    onExitConfirmed = onExitRoom
+                    onExitConfirmed = {
+                        viewModel.leaveVoiceChat()
+                        onExitRoom()
+                    },
+                    onSoundEnabledChange = onSoundEnabledChange,
+                    onSoundVolumeChange = onSoundVolumeChange,
+                    onHapticsChange = onHapticsChange,
+                    bottomControlsSlot = {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (micPermissionDenied) {
+                                Text(
+                                    text = stringResource(R.string.voice_permission_denied),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFFFB4AB),
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                            }
+                            OnlineVoiceAndChatBar(
+                                voiceState = voiceState,
+                                voicePeers = voicePeers,
+                                currentUserId = currentUserId,
+                                isFinished = room.status == "finished",
+                                onToggleVoiceJoin = { handleToggleVoiceJoin(room) },
+                                onToggleMute = { viewModel.toggleMicMute(room) },
+                                onToggleSpeaker = viewModel::toggleSpeakerphone,
+                                onOpenChat = { showChatDialog = true },
+                                onSendQuickEmoji = { emoji ->
+                                    viewModel.sendChatMessage(room, emoji, true)
+                                }
+                            )
+                        }
+                    },
+                    overlaySlot = {
+                        FloatingChatBubbleBanner(
+                            message = latestToastChat,
+                            onDismiss = viewModel::dismissToastChat,
+                            onOpenChat = { showChatDialog = true },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 64.dp, start = 16.dp, end = 16.dp)
+                        )
+                    }
+                )
+            }
+
+            if (showChatDialog && room != null) {
+                OnlineChatDialog(
+                    messages = chatMessages,
+                    currentUserId = currentUserId,
+                    onSendMessage = { text, isQuick ->
+                        viewModel.sendChatMessage(room, text, isQuick)
+                    },
+                    onDismiss = { showChatDialog = false }
                 )
             }
         }
@@ -174,7 +294,15 @@ fun OnlineGameScreen(
 private fun WaitingRoomLobby(
     room: OnlineRoom,
     currentUserId: String,
+    voiceState: VoiceEngineState,
+    voicePeers: List<VoicePeer>,
+    micPermissionDenied: Boolean,
     errorText: String?,
+    onToggleVoiceJoin: () -> Unit,
+    onToggleMute: () -> Unit,
+    onToggleSpeaker: () -> Unit,
+    onOpenChat: () -> Unit,
+    onSendQuickEmoji: (String) -> Unit,
     onStartMatch: () -> Unit,
     onLeaveRoom: () -> Unit,
     onBack: () -> Unit
@@ -182,6 +310,9 @@ private fun WaitingRoomLobby(
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
     val isHost = room.hostUid == currentUserId
+    val voiceByUid = remember(voicePeers) {
+        voicePeers.filter { it.voiceJoined }.associateBy { it.uid }
+    }
 
     Scaffold(
         containerColor = TabletopMidnight,
@@ -194,7 +325,7 @@ private fun WaitingRoomLobby(
                 .padding(innerPadding)
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier
                     .widthIn(max = 580.dp)
                     .fillMaxSize()
@@ -273,6 +404,13 @@ private fun WaitingRoomLobby(
                         color = Color(0xFFFFB4AB)
                     )
                 }
+                if (micPermissionDenied) {
+                    Text(
+                        text = stringResource(R.string.voice_permission_denied),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFFFB4AB)
+                    )
+                }
 
                 Text(
                     text = "Players (${room.memberUids.size}/${room.maxPlayers})",
@@ -288,6 +426,7 @@ private fun WaitingRoomLobby(
                             val color = LudoColor.fromNameOrNull(room.playerColors.getOrElse(seatIdx) { "RED" })
                                 ?: LudoColor.RED
                             val seatUid = room.memberUids[seatIdx]
+                            val voicePeer = voiceByUid[seatUid]
                             Surface(
                                 color = TabletopCard,
                                 shape = RoundedCornerShape(16.dp),
@@ -310,6 +449,16 @@ private fun WaitingRoomLobby(
                                         color = Color.White,
                                         modifier = Modifier.weight(1f)
                                     )
+                                    if (voicePeer != null) {
+                                        Icon(
+                                            imageVector = if (voicePeer.micMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                                            contentDescription = null,
+                                            tint = if (voicePeer.micMuted) Color(0xFFFCA5A5) else Color(0xFF34D399),
+                                            modifier = Modifier
+                                                .padding(end = 8.dp)
+                                                .size(18.dp)
+                                        )
+                                    }
                                     if (seatUid == room.hostUid) {
                                         Text(
                                             text = "HOST",
@@ -336,6 +485,18 @@ private fun WaitingRoomLobby(
                         }
                     }
                 }
+
+                OnlineVoiceAndChatBar(
+                    voiceState = voiceState,
+                    voicePeers = voicePeers,
+                    currentUserId = currentUserId,
+                    isFinished = false,
+                    onToggleVoiceJoin = onToggleVoiceJoin,
+                    onToggleMute = onToggleMute,
+                    onToggleSpeaker = onToggleSpeaker,
+                    onOpenChat = onOpenChat,
+                    onSendQuickEmoji = onSendQuickEmoji
+                )
 
                 Spacer(modifier = Modifier.weight(1f))
 
