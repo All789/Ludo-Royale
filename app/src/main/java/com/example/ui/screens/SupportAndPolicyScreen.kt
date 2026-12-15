@@ -437,12 +437,16 @@ fun SupportAndPolicyScreen(
                                 body = "When you choose to sign in with Google for Online Multiplayer, we store your player profile name, match stats, and active game rooms securely in Firebase Firestore."
                             )
                             PolicyPoint(
+                                title = "Live Voice Chat & Room Messages",
+                                body = "In online rooms, players may optionally join live peer-to-peer voice chat (WebRTC audio) or send quick reactions and text chat. Voice audio is streamed live between room participants and is never recorded or stored on our servers. Room chat messages are synced via Firebase Firestore only for members of that room."
+                            )
+                            PolicyPoint(
                                 title = "Advertising (Google AdMob)",
                                 body = "Ludo Royale displays Banner and Interstitial ads provided by Google AdMob, which may use your device Advertising ID to deliver and measure ads."
                             )
                             PolicyPoint(
                                 title = "Device Permissions",
-                                body = "Ludo Royale only uses internet connectivity and Advertising ID for online rooms and ads, and does not access your photos, camera, contacts, or location."
+                                body = "Ludo Royale uses Internet access and Advertising ID for online play and ads, and requests Microphone (RECORD_AUDIO) permission only if you tap Join Voice in an online room. We do not access your photos, camera, contacts, or location."
                             )
                             PolicyPoint(
                                 title = "Questions & Data Requests",

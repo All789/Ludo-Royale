@@ -19,7 +19,7 @@ on:
           - release
           - debug
       version_name:
-        description: 'Optional versionName override (e.g. 1.1.0)'
+        description: 'Optional versionName override (e.g. 1.2.0)'
         required: false
         default: ''
         type: string
@@ -159,8 +159,8 @@ jobs:
         run: |
           DEFAULT_CODE=$(sed -nE 's/.*ANDROID_VERSION_CODE.*\?:[[:space:]]*([0-9]+).*/\1/p' app/build.gradle.kts | head -n 1)
           DEFAULT_NAME=$(sed -nE 's/.*ANDROID_VERSION_NAME.*\?:[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)
-          DEFAULT_CODE="${DEFAULT_CODE:-2}"
-          DEFAULT_NAME="${DEFAULT_NAME:-1.1.0}"
+          DEFAULT_CODE="${DEFAULT_CODE:-3}"
+          DEFAULT_NAME="${DEFAULT_NAME:-1.2.0}"
 
           TAG_NAME="${GITHUB_REF_NAME:-}"
           FINAL_NAME="$DEFAULT_NAME"
