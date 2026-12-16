@@ -730,6 +730,241 @@ class LudoRepository(
         }
     }
 
+    fun observeOnlinePlayers(): Flow<List<OnlinePresence>> = flow {
+        val firestore = requireDb()
+        val uid = requireUserId()
+        val path = "onlinePresence"
+        emitAll(
+            firestore.collection("onlinePresence")
+                .whereEqualTo("isOnline", true)
+                .limit(50)
+                .snapshots()
+                .map { snapshot ->
+                    val nowMillis = System.currentTimeMillis()
+                    snapshot.toObjects(
+                        OnlinePresence::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).filter { player ->
+                        val seenMillis = player.lastSeenAt?.toDate()?.time ?: nowMillis
+                        (nowMillis - seenMillis) <= 120_000L
+                    }.sortedWith(
+                        compareBy<OnlinePresence>(
+                            { it.status == "in_match" },
+                            { it.displayName.lowercase() }
+                        )
+                    )
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val toLog = firestoreError ?: (error as? Exception)
+                    if (toLog != null && auth?.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun updatePresence(
+        displayName: String,
+        status: String,
+        isOnline: Boolean,
+        currentRoomId: String = ""
+    ): Result<Unit> {
+        val uid = auth?.currentUser?.uid ?: return Result.success(Unit)
+        val docPath = "onlinePresence/$uid"
+        return try {
+            val firestore = requireDb()
+            val safeName = displayName.trim().ifBlank { "Player" }.take(40)
+            val safeStatus = if (status in listOf("online", "in_lobby", "in_match")) status else "online"
+            val safeRoom = currentRoomId.trim().take(128)
+            val docRef = firestore.collection("onlinePresence").document(uid)
+            val snap = docRef.get().await()
+            if (snap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "displayName" to safeName,
+                        "status" to safeStatus,
+                        "isOnline" to isOnline,
+                        "currentRoomId" to safeRoom,
+                        "lastSeenAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "displayName" to safeName,
+                        "status" to safeStatus,
+                        "isOnline" to isOnline,
+                        "currentRoomId" to safeRoom,
+                        "lastSeenAt" to FieldValue.serverTimestamp(),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    fun observeIncomingInvites(userId: String): Flow<List<MatchInvite>> = flow {
+        val firestore = requireDb()
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch." }
+        val path = "matchInvites"
+        emitAll(
+            firestore.collection("matchInvites")
+                .whereEqualTo("toUid", uid)
+                .whereEqualTo("status", "pending")
+                .snapshots()
+                .map { snapshot ->
+                    val nowMillis = System.currentTimeMillis()
+                    snapshot.toObjects(
+                        MatchInvite::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).filter { invite ->
+                        val createdMillis = invite.createdAt?.toDate()?.time ?: nowMillis
+                        (nowMillis - createdMillis) <= 300_000L
+                    }.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val toLog = firestoreError ?: (error as? Exception)
+                    if (toLog != null && auth?.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeOutgoingInvites(userId: String): Flow<List<MatchInvite>> = flow {
+        val firestore = requireDb()
+        val uid = requireUserId()
+        check(uid == userId) { "Signed-in user mismatch." }
+        val path = "matchInvites"
+        emitAll(
+            firestore.collection("matchInvites")
+                .whereEqualTo("fromUid", uid)
+                .whereEqualTo("status", "pending")
+                .snapshots()
+                .map { snapshot ->
+                    val nowMillis = System.currentTimeMillis()
+                    snapshot.toObjects(
+                        MatchInvite::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).filter { invite ->
+                        val createdMillis = invite.createdAt?.toDate()?.time ?: nowMillis
+                        (nowMillis - createdMillis) <= 300_000L
+                    }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val toLog = firestoreError ?: (error as? Exception)
+                    if (toLog != null && auth?.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun sendMatchInvite(
+        toUid: String,
+        toName: String,
+        fromName: String,
+        roomId: String,
+        maxPlayers: Int
+    ): Result<String> {
+        val cleanRoom = sanitizeRoomId(roomId)
+        val inviteId = UUID.randomUUID().toString()
+        val docPath = "matchInvites/$inviteId"
+        return try {
+            val firestore = requireDb()
+            val uid = requireUserId()
+            require(toUid.isNotBlank() && toUid != uid) { "Cannot invite yourself." }
+            val safeFrom = fromName.trim().ifBlank { "Player" }.take(40)
+            val safeTo = toName.trim().ifBlank { "Player" }.take(40)
+            val clampedMax = maxPlayers.coerceIn(2, 4).toLong()
+            val payload = mapOf(
+                "fromUid" to uid,
+                "fromName" to safeFrom,
+                "toUid" to toUid,
+                "toName" to safeTo,
+                "roomId" to cleanRoom,
+                "maxPlayers" to clampedMax,
+                "status" to "pending",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            firestore.collection("matchInvites").document(inviteId).set(payload).await()
+            Result.success(inviteId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun respondToMatchInvite(inviteId: String, accept: Boolean): Result<Unit> {
+        val docPath = "matchInvites/$inviteId"
+        return try {
+            val firestore = requireDb()
+            requireUserId()
+            require(inviteId.matches(Regex("^[A-Za-z0-9_\\-]{1,128}$"))) { "Invalid invite ID" }
+            firestore.collection("matchInvites").document(inviteId).update(
+                mapOf(
+                    "status" to if (accept) "accepted" else "declined",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun cancelMatchInvite(inviteId: String): Result<Unit> {
+        val docPath = "matchInvites/$inviteId"
+        return try {
+            val firestore = requireDb()
+            requireUserId()
+            require(inviteId.matches(Regex("^[A-Za-z0-9_\\-]{1,128}$"))) { "Invalid invite ID" }
+            firestore.collection("matchInvites").document(inviteId).update(
+                mapOf(
+                    "status" to "cancelled",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     private fun sanitizeRoomId(roomId: String): String {
         val cleanId = roomId.trim().uppercase()
         require(cleanId.matches(Regex("^[A-Za-z0-9_\\-]{1,128}$"))) { "Invalid room code" }

@@ -28,6 +28,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.auth.signOut
@@ -45,6 +46,7 @@ import com.example.viewmodel.HomeViewModel
 import com.example.viewmodel.LocalGameViewModel
 import com.example.viewmodel.OnlineGameViewModel
 import com.example.ui.components.GameIntroSplashOverlay
+import com.example.ui.components.IncomingMatchInviteDialog
 import com.example.ui.components.InterstitialAdController
 import com.example.ui.components.findActivityForAd
 import com.google.android.gms.ads.MobileAds
@@ -201,6 +203,47 @@ private fun LudoNavHost(
     )
 
     val preferences by homeViewModel.preferences.collectAsStateWithLifecycle()
+    val onlinePlayers by homeViewModel.onlinePlayers.collectAsStateWithLifecycle()
+    val incomingInvites by homeViewModel.incomingInvites.collectAsStateWithLifecycle()
+    val outgoingInvites by homeViewModel.outgoingInvites.collectAsStateWithLifecycle()
+    val inviteBusy by homeViewModel.lobbyBusy.collectAsStateWithLifecycle()
+
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    val currentRoomArg = backStackEntry?.arguments?.getString("roomId")
+
+    LaunchedEffect(currentUserId, currentRoute, currentRoomArg) {
+        if (currentUserId != null) {
+            when (currentRoute) {
+                ROUTE_ONLINE_GAME -> homeViewModel.setPresenceState("in_match", currentRoomArg.orEmpty())
+                ROUTE_ONLINE_LOBBY -> homeViewModel.setPresenceState("in_lobby", "")
+                else -> homeViewModel.setPresenceState("online", "")
+            }
+        }
+    }
+
+    val activeIncomingInvite = remember(incomingInvites, currentRoute, currentRoomArg) {
+        incomingInvites.firstOrNull { invite ->
+            currentRoute != ROUTE_ONLINE_GAME || invite.roomId != currentRoomArg
+        }
+    }
+
+    if (currentUserId != null && activeIncomingInvite != null && currentRoute != ROUTE_ONLINE_GAME) {
+        IncomingMatchInviteDialog(
+            invite = activeIncomingInvite,
+            isBusy = inviteBusy,
+            onAccept = {
+                homeViewModel.acceptMatchInvite(activeIncomingInvite) { joinedRoomId ->
+                    navController.navigate("online_game/$joinedRoomId") {
+                        launchSingleTop = true
+                    }
+                }
+            },
+            onDecline = {
+                homeViewModel.declineMatchInvite(activeIncomingInvite)
+            }
+        )
+    }
 
     NavHost(
         navController = navController,
@@ -234,9 +277,11 @@ private fun LudoNavHost(
                 },
                 onSignOut = {
                     onSetOpenOnlineAfterAuth(false)
+                    homeViewModel.markOfflineImmediately()
                     signOut(credentialManager = credentialManager, scope = scope)
                 },
                 onExitApp = {
+                    homeViewModel.markOfflineImmediately()
                     context.findActivityForAd()?.finish()
                 }
             )
@@ -302,6 +347,7 @@ private fun LudoNavHost(
             } else {
                 OnlineLobbyScreen(
                     homeViewModel = homeViewModel,
+                    currentUserId = currentUserId,
                     onBack = { navController.popBackStack(ROUTE_HOME, inclusive = false) },
                     onEnterRoom = { roomId ->
                         navController.navigate("online_game/$roomId")
@@ -346,6 +392,9 @@ private fun LudoNavHost(
                     viewModel = onlineGameViewModel,
                     currentUserId = currentUserId,
                     preferences = preferences,
+                    onlinePlayers = onlinePlayers,
+                    outgoingInvites = outgoingInvites,
+                    onInvitePlayerToRoom = homeViewModel::invitePlayerToExistingRoom,
                     onSoundEnabledChange = homeViewModel::setSoundEffectsEnabled,
                     onSoundVolumeChange = homeViewModel::setSoundVolume,
                     onHapticsChange = homeViewModel::setHapticsEnabled,

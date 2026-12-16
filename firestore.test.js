@@ -391,3 +391,118 @@ test("VoicePeers, VoiceSignals & RoomChatMessages: room-member isolation, valida
     })
   );
 });
+
+test("OnlinePresence & MatchInvites: presence listing, invite flow, and cross-user isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 3000);
+
+  // Presence: unauth denied, Alice & Bob write own doc, cross-user write denied, scoped list succeeds
+  await assertFails(unauthDb.collection("onlinePresence").where("isOnline", "==", true).get());
+  await assertSucceeds(
+    aliceDb.collection("onlinePresence").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      status: "in_lobby",
+      isOnline: true,
+      currentRoomId: "",
+      lastSeenAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("onlinePresence").doc(BOB_UID).set({
+      userId: BOB_UID,
+      displayName: "Bob",
+      status: "online",
+      isOnline: true,
+      currentRoomId: "",
+      lastSeenAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("onlinePresence").doc(ALICE_UID).update({
+      isOnline: false,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlinePresence").where("isOnline", "==", true).get()
+  );
+  await assertFails(
+    aliceDb.collection("onlinePresence").get()
+  );
+
+  // Create a waiting room for Alice before sending invite
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("INV123").set({
+      hostUid: ALICE_UID,
+      status: "waiting",
+      publicRoom: false,
+      maxPlayers: 2,
+      memberUids: [ALICE_UID],
+      playerNames: ["Alice"],
+      playerColors: ["RED"],
+      tokenPositions: initialTokens(),
+      currentTurnIndex: 0,
+      turnPhase: "ROLL",
+      lastDice: 0,
+      consecutiveSixes: 0,
+      lastActionText: "Alice created the room",
+      finishOrderUids: [],
+      turnNonce: 0,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Alice invites Bob
+  await assertSucceeds(
+    aliceDb.collection("matchInvites").doc("inv_1").set({
+      fromUid: ALICE_UID,
+      fromName: "Alice",
+      toUid: BOB_UID,
+      toName: "Bob",
+      roomId: "INV123",
+      maxPlayers: 2,
+      status: "pending",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Bob lists his pending incoming invites; Charlie cannot list Bob's or Alice's invites
+  await assertSucceeds(
+    bobDb.collection("matchInvites").where("toUid", "==", BOB_UID).where("status", "==", "pending").get()
+  );
+  await assertFails(
+    charlieDb.collection("matchInvites").where("toUid", "==", BOB_UID).get()
+  );
+
+  // Alice cannot mark her own outgoing invite as 'accepted'
+  await assertFails(
+    aliceDb.collection("matchInvites").doc("inv_1").update({
+      status: "accepted",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Bob accepts invite, then terminal lock prevents further updates
+  await assertSucceeds(
+    bobDb.collection("matchInvites").doc("inv_1").update({
+      status: "accepted",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    bobDb.collection("matchInvites").doc("inv_1").update({
+      status: "declined",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});

@@ -285,6 +285,116 @@
         "isQuickReaction",
         "createdAt"
       ]
+    },
+    "OnlinePresence": {
+      "title": "OnlinePresence",
+      "description": "Live foreground presence and availability heartbeat for an authenticated player.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["online", "in_lobby", "in_match"],
+          "description": "Current player availability status."
+        },
+        "isOnline": {
+          "type": "boolean",
+          "description": "Whether the player currently has an active foreground session."
+        },
+        "currentRoomId": {
+          "type": "string",
+          "description": "Active room code if inside a lobby or match, else empty string."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Latest heartbeat timestamp (FieldValue.serverTimestamp())."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "status",
+        "isOnline",
+        "currentRoomId",
+        "lastSeenAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MatchInvite": {
+      "title": "MatchInvite",
+      "description": "Direct match invitation sent from one online player to another for a specific waiting room.",
+      "type": "object",
+      "properties": {
+        "fromUid": {
+          "type": "string",
+          "description": "UID of the sender."
+        },
+        "fromName": {
+          "type": "string",
+          "description": "Display name of the sender."
+        },
+        "toUid": {
+          "type": "string",
+          "description": "UID of the invited player."
+        },
+        "toName": {
+          "type": "string",
+          "description": "Display name of the invited player."
+        },
+        "roomId": {
+          "type": "string",
+          "description": "Target waiting room ID."
+        },
+        "maxPlayers": {
+          "type": "integer",
+          "description": "Seat count of the target room (2..4)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "declined", "cancelled"],
+          "description": "Lifecycle status of the invite."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "fromUid",
+        "fromName",
+        "toUid",
+        "toName",
+        "roomId",
+        "maxPlayers",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -317,6 +427,18 @@
         "$ref": "#/entities/RoomChatMessage"
       },
       "description": "Real-time quick chat and emoji reactions inside an online room."
+    },
+    "/onlinePresence/{userId}": {
+      "schema": {
+        "$ref": "#/entities/OnlinePresence"
+      },
+      "description": "Live online player directory and availability status."
+    },
+    "/matchInvites/{inviteId}": {
+      "schema": {
+        "$ref": "#/entities/MatchInvite"
+      },
+      "description": "Direct match invitations between online players."
     }
   }
 }

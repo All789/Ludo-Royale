@@ -9,6 +9,7 @@ import com.example.domain.ludo.TurnPhase
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 
 @Keep
@@ -133,7 +134,38 @@ data class RoomChatMessage(
     val senderName: String = "Player",
     val senderColor: String = "BLUE",
     val text: String = "",
+    @get:PropertyName("isQuickReaction")
     val isQuickReaction: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class OnlinePresence(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "Player",
+    val status: String = "online",
+    @get:PropertyName("isOnline")
+    val isOnline: Boolean = true,
+    val currentRoomId: String = "",
+    @ServerTimestamp val lastSeenAt: Timestamp? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class MatchInvite(
+    @DocumentId val id: String = "",
+    val fromUid: String = "",
+    val fromName: String = "Player",
+    val toUid: String = "",
+    val toName: String = "Player",
+    val roomId: String = "",
+    val maxPlayers: Long = 2L,
+    val status: String = "pending",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
 )
 

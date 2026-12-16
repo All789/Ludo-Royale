@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.firebase.OnlineRoom
 import com.example.ui.components.AdMobBannerBar
+import com.example.ui.components.OnlinePlayersCard
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LudoGreen
@@ -66,13 +67,17 @@ import com.example.viewmodel.UiState
 @Composable
 fun OnlineLobbyScreen(
     homeViewModel: HomeViewModel,
+    currentUserId: String?,
     onBack: () -> Unit,
     onEnterRoom: (String) -> Unit
 ) {
     val myRoomsState by homeViewModel.myRooms.collectAsStateWithLifecycle()
     val publicRoomsState by homeViewModel.publicRooms.collectAsStateWithLifecycle()
+    val onlinePlayers by homeViewModel.onlinePlayers.collectAsStateWithLifecycle()
+    val outgoingInvites by homeViewModel.outgoingInvites.collectAsStateWithLifecycle()
     val isBusy by homeViewModel.lobbyBusy.collectAsStateWithLifecycle()
     val lobbyError by homeViewModel.lobbyError.collectAsStateWithLifecycle()
+    val inviteNotice by homeViewModel.inviteNotice.collectAsStateWithLifecycle()
 
     var maxPlayers by remember { mutableIntStateOf(4) }
     var publicRoom by remember { mutableStateOf(true) }
@@ -134,6 +139,37 @@ fun OnlineLobbyScreen(
                         )
                     }
                 }
+
+                if (!inviteNotice.isNullOrBlank()) {
+                    Surface(
+                        color = LudoGreen.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = inviteNotice ?: "",
+                            color = Color(0xFF6EE7B7),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+
+                // Live Online Players & 1-Tap Match Requests
+                OnlinePlayersCard(
+                    onlinePlayers = onlinePlayers,
+                    currentUserId = currentUserId,
+                    outgoingInvites = outgoingInvites,
+                    isBusy = isBusy,
+                    onInvitePlayer = { target ->
+                        homeViewModel.createRoomAndInvite(
+                            targetPlayer = target,
+                            maxPlayers = maxPlayers,
+                            publicRoom = publicRoom,
+                            onRoomCreated = onEnterRoom
+                        )
+                    }
+                )
 
                 // Create Room Card
                 Surface(

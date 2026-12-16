@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +37,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.firebase.MatchInvite
+import com.example.data.firebase.OnlinePresence
 import com.example.data.firebase.OnlineRoom
 import com.example.data.firebase.VoicePeer
 import com.example.data.local.LudoPreferences
@@ -63,6 +67,7 @@ import com.example.domain.ludo.LudoColor
 import com.example.domain.ludo.LudoEngine
 import com.example.domain.ludo.TurnPhase
 import com.example.ui.components.FloatingChatBubbleBanner
+import com.example.ui.components.InviteMorePlayersDialog
 import com.example.ui.components.OnlineChatDialog
 import com.example.ui.components.OnlineVoiceAndChatBar
 import com.example.ui.components.primaryColor
@@ -79,6 +84,9 @@ fun OnlineGameScreen(
     viewModel: OnlineGameViewModel,
     currentUserId: String,
     preferences: LudoPreferences,
+    onlinePlayers: List<OnlinePresence> = emptyList(),
+    outgoingInvites: List<MatchInvite> = emptyList(),
+    onInvitePlayerToRoom: (OnlinePresence, String, Int) -> Unit = { _, _, _ -> },
     onSoundEnabledChange: (Boolean) -> Unit = {},
     onSoundVolumeChange: (Float) -> Unit = {},
     onHapticsChange: (Boolean) -> Unit = {},
@@ -189,8 +197,13 @@ fun OnlineGameScreen(
                     currentUserId = currentUserId,
                     voiceState = voiceState,
                     voicePeers = voicePeers,
+                    onlinePlayers = onlinePlayers,
+                    outgoingInvites = outgoingInvites,
                     micPermissionDenied = micPermissionDenied,
                     errorText = actionError,
+                    onInvitePlayer = { target ->
+                        onInvitePlayerToRoom(target, room.id, room.maxPlayers.toInt())
+                    },
                     onToggleVoiceJoin = { handleToggleVoiceJoin(room) },
                     onToggleMute = { viewModel.toggleMicMute(room) },
                     onToggleSpeaker = viewModel::toggleSpeakerphone,
@@ -296,8 +309,11 @@ private fun WaitingRoomLobby(
     currentUserId: String,
     voiceState: VoiceEngineState,
     voicePeers: List<VoicePeer>,
+    onlinePlayers: List<OnlinePresence>,
+    outgoingInvites: List<MatchInvite>,
     micPermissionDenied: Boolean,
     errorText: String?,
+    onInvitePlayer: (OnlinePresence) -> Unit,
     onToggleVoiceJoin: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleSpeaker: () -> Unit,
@@ -309,9 +325,13 @@ private fun WaitingRoomLobby(
 ) {
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
+    var showInviteDialog by remember { mutableStateOf(false) }
     val isHost = room.hostUid == currentUserId
     val voiceByUid = remember(voicePeers) {
         voicePeers.filter { it.voiceJoined }.associateBy { it.uid }
+    }
+    val invitableCount = remember(onlinePlayers, room.memberUids, currentUserId) {
+        onlinePlayers.count { it.userId != currentUserId && it.userId !in room.memberUids }
     }
 
     Scaffold(
@@ -412,11 +432,36 @@ private fun WaitingRoomLobby(
                     )
                 }
 
-                Text(
-                    text = "Players (${room.memberUids.size}/${room.maxPlayers})",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Color.White
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Players (${room.memberUids.size}/${room.maxPlayers})",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (room.memberUids.size < room.maxPlayers.toInt()) {
+                        TextButton(
+                            onClick = { showInviteDialog = true },
+                            modifier = Modifier.testTag("waiting_room_invite_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PersonAdd,
+                                contentDescription = null,
+                                tint = GoldBright,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.invite_more_players, invitableCount),
+                                color = GoldBright,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (seatIdx in 0 until room.maxPlayers.toInt()) {
@@ -533,5 +578,17 @@ private fun WaitingRoomLobby(
                 }
             }
         }
+    }
+
+    if (showInviteDialog) {
+        InviteMorePlayersDialog(
+            onlinePlayers = onlinePlayers,
+            roomMemberUids = room.memberUids,
+            outgoingInvites = outgoingInvites,
+            roomId = room.id,
+            currentUserId = currentUserId,
+            onInvitePlayer = onInvitePlayer,
+            onDismiss = { showInviteDialog = false }
+        )
     }
 }

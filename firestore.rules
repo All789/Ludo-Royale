@@ -383,5 +383,112 @@ service cloud.firestore {
                          (existing().senderUid == request.auth.uid || isRoomHost());
       }
     }
+
+    // --- Collection: /onlinePresence/{userId} ---
+    function isValidOnlinePresence(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 40 &&
+             data.status in ['online', 'in_lobby', 'in_match'] &&
+             data.isOnline is bool &&
+             data.currentRoomId is string &&
+             data.currentRoomId.size() <= 128 &&
+             data.lastSeenAt is timestamp &&
+             data.lastSeenAt <= request.time &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    match /onlinePresence/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && existing().isOnline == true;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'status', 'isOnline', 'currentRoomId', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'status', 'isOnline', 'currentRoomId', 'lastSeenAt', 'createdAt', 'updatedAt']) &&
+                       isValidOnlinePresence(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidOnlinePresence(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'status', 'isOnline', 'currentRoomId', 'lastSeenAt', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- Collection: /matchInvites/{inviteId} ---
+    function isValidMatchInvite(data) {
+      return data.fromUid is string &&
+             data.fromUid.size() >= 1 &&
+             data.fromUid.size() <= 128 &&
+             data.fromName is string &&
+             data.fromName.size() >= 1 &&
+             data.fromName.size() <= 40 &&
+             data.toUid is string &&
+             data.toUid.size() >= 1 &&
+             data.toUid.size() <= 128 &&
+             data.toUid != data.fromUid &&
+             data.toName is string &&
+             data.toName.size() >= 1 &&
+             data.toName.size() <= 40 &&
+             isValidId(data.roomId) &&
+             data.maxPlayers is int &&
+             data.maxPlayers >= 2 &&
+             data.maxPlayers <= 4 &&
+             data.status in ['pending', 'accepted', 'declined', 'cancelled'] &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    match /matchInvites/{inviteId} {
+      allow get: if isSignedIn() &&
+                    isValidId(inviteId) &&
+                    (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+                     (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(inviteId) &&
+                       isValidMatchInvite(incoming()) &&
+                       incoming().fromUid == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       exists(/databases/$(database)/documents/rooms/$(incoming().roomId)) &&
+                       (request.auth.uid in get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.memberUids) &&
+                       incoming().keys().hasAll(['fromUid', 'fromName', 'toUid', 'toName', 'roomId', 'maxPlayers', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['fromUid', 'fromName', 'toUid', 'toName', 'roomId', 'maxPlayers', 'status', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidId(inviteId) &&
+                       isValidMatchInvite(incoming()) &&
+                       existing().status == 'pending' &&
+                       incoming().fromUid == existing().fromUid &&
+                       incoming().fromName == existing().fromName &&
+                       incoming().toUid == existing().toUid &&
+                       incoming().toName == existing().toName &&
+                       incoming().roomId == existing().roomId &&
+                       incoming().maxPlayers == existing().maxPlayers &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                       ((request.auth.uid == existing().toUid && incoming().status in ['accepted', 'declined']) ||
+                        (request.auth.uid == existing().fromUid && incoming().status == 'cancelled'));
+
+      allow delete: if isSignedIn() &&
+                       isValidId(inviteId) &&
+                       (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+    }
   }
 }

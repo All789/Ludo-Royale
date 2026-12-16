@@ -45,4 +45,13 @@
     <string name="online_chat_title">Room Chat &amp; Reactions</string>
     <string name="online_chat_hint">Type a short message…</string>
     <string name="online_chat_send_cd">Send message</string>
+    <string name="online_players_title">Online Players (%1$d)</string>
+    <string name="online_players_empty">No other players are online right now. Wait here or share a room code!</string>
+    <string name="online_invite_button">Request</string>
+    <string name="online_invited_badge">Sent ✓</string>
+    <string name="incoming_invite_title">Match Request!</string>
+    <string name="incoming_invite_body">%1$s invited you to a %2$d-player Ludo match</string>
+    <string name="incoming_invite_accept">Accept &amp; Join</string>
+    <string name="incoming_invite_decline">Decline</string>
+    <string name="invite_more_players">Invite Online (%1$d)</string>
 </resources>

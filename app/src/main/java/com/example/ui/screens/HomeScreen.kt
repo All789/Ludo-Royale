@@ -121,6 +121,7 @@ fun HomeScreen(
     val profileState by homeViewModel.userProfile.collectAsStateWithLifecycle()
     val guestStats by homeViewModel.guestStats.collectAsStateWithLifecycle()
     val preferences by homeViewModel.preferences.collectAsStateWithLifecycle()
+    val onlinePlayers by homeViewModel.onlinePlayers.collectAsStateWithLifecycle()
 
     var showSetupSheet by remember { mutableStateOf<Boolean?>(null) } // true = vs AI, false = Pass & Play
     var showRules by remember { mutableStateOf(false) }
@@ -382,7 +383,7 @@ fun HomeScreen(
                 ModeActionCard(
                     title = "Online Multiplayer",
                     subtitle = if (isAuthenticated) {
-                        "Create a private room code or join public live tables"
+                        "${onlinePlayers.size} online now • Send match requests or join live tables"
                     } else {
                         "Sign in with Google to host or join live online rooms"
                     },
