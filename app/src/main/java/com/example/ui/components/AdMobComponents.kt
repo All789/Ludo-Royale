@@ -3,6 +3,8 @@ package com.example.ui.components
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.foundation.background
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -23,7 +26,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,12 +55,15 @@ import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.FullScreenContentCallback
 import com.google.android.gms.ads.LoadAdError
+import com.google.android.gms.ads.MobileAds
 import com.google.android.gms.ads.interstitial.InterstitialAd
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
+import kotlinx.coroutines.delay
 
 private const val TAG = "LudoAds"
 private const val TEST_BANNER_UNIT_ID = "ca-app-pub-3940256099942544/6300978111"
 private const val TEST_INTERSTITIAL_UNIT_ID = "ca-app-pub-3940256099942544/1033173712"
+private const val MAX_BANNER_RETRIES = 3
 
 object AdMobIds {
     fun bannerUnitId(context: Context): String =
@@ -62,6 +71,68 @@ object AdMobIds {
 
     fun interstitialUnitId(context: Context): String =
         if (BuildConfig.DEBUG) TEST_INTERSTITIAL_UNIT_ID else context.getString(R.string.admob_interstitial_id)
+}
+
+object AdMobInitManager {
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var initStarted = false
+
+    @Volatile
+    var isInitialized: Boolean = false
+        private set
+
+    fun initialize(context: Context, onReady: () -> Unit = {}) {
+        if (isInitialized) {
+            runOnMain(onReady)
+            return
+        }
+        val appContext = context.applicationContext
+        if (initStarted) {
+            mainHandler.postDelayed({
+                if (isInitialized) onReady()
+            }, 600L)
+            return
+        }
+        initStarted = true
+
+        // Fallback so UI never stays stuck waiting on a slow/offline adapter callback
+        val fallbackRunnable = Runnable {
+            if (!isInitialized) {
+                isInitialized = true
+                Log.w(TAG, "MobileAds init timeout fallback triggered")
+                onReady()
+            }
+        }
+        mainHandler.postDelayed(fallbackRunnable, 4000L)
+
+        runOnMain {
+            runCatching {
+                MobileAds.initialize(appContext) { status ->
+                    mainHandler.removeCallbacks(fallbackRunnable)
+                    mainHandler.post {
+                        isInitialized = true
+                        Log.d(TAG, "MobileAds initialized: ${status.adapterStatusMap.keys}")
+                        onReady()
+                    }
+                }
+            }.onFailure { err ->
+                mainHandler.removeCallbacks(fallbackRunnable)
+                Log.w(TAG, "MobileAds.initialize failed: ${err.message}")
+                isInitialized = true
+                onReady()
+            }
+        }
+    }
+
+    internal fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
 }
 
 tailrec fun Context?.findActivityForAd(): Activity? = when (this) {
@@ -75,8 +146,19 @@ fun AdMobBannerBar(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val adContext = remember(context) { context.findActivityForAd() ?: context }
     val lifecycleOwner = LocalLifecycleOwner.current
     var adLoadFailed by remember { mutableStateOf(false) }
+    var isAdLoaded by remember { mutableStateOf(false) }
+    var retryAttempt by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(adLoadFailed, retryAttempt) {
+        if (adLoadFailed && retryAttempt < MAX_BANNER_RETRIES) {
+            delay((retryAttempt + 1) * 15_000L)
+            adLoadFailed = false
+            retryAttempt += 1
+        }
+    }
 
     if (adLoadFailed) return
 
@@ -88,28 +170,44 @@ fun AdMobBannerBar(
             .navigationBarsPadding()
             .testTag("admob_banner_container")
     ) {
-        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+        if (isAdLoaded) {
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+        }
         BoxWithConstraints(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp)
+                .padding(vertical = if (isAdLoaded) 4.dp else 0.dp)
         ) {
+            if (maxWidth.value < 1f) return@BoxWithConstraints
+
             val adWidthDp = maxWidth.value.toInt().coerceIn(300, 728)
-            val adUnitId = remember(context) { AdMobIds.bannerUnitId(context) }
-            val adView = remember(context, adUnitId, adWidthDp) {
+            val adUnitId = remember(adContext) { AdMobIds.bannerUnitId(adContext) }
+            val adSize = remember(adContext, adWidthDp) {
+                AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(adContext, adWidthDp)
+            }
+            val bannerHeightDp = remember(adSize) { adSize.height.coerceAtLeast(50).dp }
+
+            val adView = remember(adContext, adUnitId, adSize, retryAttempt) {
                 runCatching {
-                    val adSize = AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, adWidthDp)
-                    AdView(context).apply {
+                    AdView(adContext).apply {
                         setAdSize(adSize)
                         this.adUnitId = adUnitId
                         adListener = object : AdListener() {
                             override fun onAdLoaded() {
+                                Log.d(TAG, "Banner loaded successfully ($adUnitId)")
                                 adLoadFailed = false
+                                isAdLoaded = true
+                                retryAttempt = 0
+                                requestLayout()
                             }
 
                             override fun onAdFailedToLoad(error: LoadAdError) {
-                                Log.w(TAG, "Banner failed to load (${error.code}): ${error.message}")
+                                Log.w(
+                                    TAG,
+                                    "Banner failed to load (code=${error.code}, domain=${error.domain}): ${error.message}"
+                                )
+                                isAdLoaded = false
                                 adLoadFailed = true
                             }
                         }
@@ -117,6 +215,7 @@ fun AdMobBannerBar(
                     }
                 }.onFailure { err ->
                     Log.w(TAG, "Banner initialization failed: ${err.message}")
+                    isAdLoaded = false
                     adLoadFailed = true
                 }.getOrNull()
             }
@@ -137,12 +236,15 @@ fun AdMobBannerBar(
                     }
                 }
 
-                AndroidView(
-                    factory = { adView },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .wrapContentHeight()
-                )
+                // Key on adView so Compose replaces the AndroidView whenever width/retry creates a new instance
+                key(adView) {
+                    AndroidView(
+                        factory = { adView },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(if (isAdLoaded) bannerHeightDp else 1.dp)
+                    )
+                }
             }
         }
     }
@@ -153,8 +255,10 @@ fun AdMobExitDialogAd(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val adContext = remember(context) { context.findActivityForAd() ?: context }
     val lifecycleOwner = LocalLifecycleOwner.current
     var adLoadFailed by remember { mutableStateOf(false) }
+    var isAdLoaded by remember { mutableStateOf(false) }
 
     if (adLoadFailed) return
 
@@ -164,27 +268,36 @@ fun AdMobExitDialogAd(
             .fillMaxWidth()
             .testTag("exit_dialog_ad_container")
     ) {
+        if (maxWidth.value < 1f) return@BoxWithConstraints
+
         val innerWidthDp = (maxWidth.value.toInt() - 16).coerceAtLeast(240)
-        val adSize = remember(context, innerWidthDp) {
+        val adSize = remember(adContext, innerWidthDp) {
             if (innerWidthDp >= 304) {
                 AdSize.MEDIUM_RECTANGLE
             } else {
-                AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, innerWidthDp)
+                AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(adContext, innerWidthDp)
             }
         }
-        val adUnitId = remember(context) { AdMobIds.bannerUnitId(context) }
-        val adView = remember(context, adUnitId, adSize) {
+        val adUnitId = remember(adContext) { AdMobIds.bannerUnitId(adContext) }
+        val adView = remember(adContext, adUnitId, adSize) {
             runCatching {
-                AdView(context).apply {
+                AdView(adContext).apply {
                     setAdSize(adSize)
                     this.adUnitId = adUnitId
                     adListener = object : AdListener() {
                         override fun onAdLoaded() {
+                            Log.d(TAG, "Exit dialog ad loaded successfully")
                             adLoadFailed = false
+                            isAdLoaded = true
+                            requestLayout()
                         }
 
                         override fun onAdFailedToLoad(error: LoadAdError) {
-                            Log.w(TAG, "Exit dialog ad failed to load (${error.code}): ${error.message}")
+                            Log.w(
+                                TAG,
+                                "Exit dialog ad failed to load (code=${error.code}, domain=${error.domain}): ${error.message}"
+                            )
+                            isAdLoaded = false
                             adLoadFailed = true
                         }
                     }
@@ -192,6 +305,7 @@ fun AdMobExitDialogAd(
                 }
             }.onFailure { err ->
                 Log.w(TAG, "Exit dialog ad init failed: ${err.message}")
+                isAdLoaded = false
                 adLoadFailed = true
             }.getOrNull()
         }
@@ -213,33 +327,46 @@ fun AdMobExitDialogAd(
             }
 
             Surface(
-                color = TabletopMidnight.copy(alpha = 0.85f),
+                color = TabletopMidnight.copy(alpha = if (isAdLoaded) 0.85f else 0f),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                    .then(
+                        if (isAdLoaded) {
+                            Modifier.border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                        } else {
+                            Modifier
+                        }
+                    )
                     .clip(RoundedCornerShape(14.dp))
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 8.dp)
+                        .padding(horizontal = 8.dp, vertical = if (isAdLoaded) 8.dp else 0.dp)
                 ) {
-                    Text(
-                        text = stringResource(R.string.exit_dialog_ad_label),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.55f)
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    if (isAdLoaded) {
+                        Text(
+                            text = stringResource(R.string.exit_dialog_ad_label),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.55f)
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        AndroidView(
-                            factory = { adView },
-                            modifier = Modifier.wrapContentHeight()
-                        )
+                        key(adView) {
+                            AndroidView(
+                                factory = { adView },
+                                modifier = Modifier
+                                    .width(adSize.width.coerceAtLeast(1).dp)
+                                    .height(if (isAdLoaded) adSize.height.coerceAtLeast(50).dp else 1.dp)
+                                    .wrapContentHeight()
+                            )
+                        }
                     }
                 }
             }
@@ -249,35 +376,56 @@ fun AdMobExitDialogAd(
 
 object InterstitialAdController {
     private const val MIN_COOLDOWN_MS = 60_000L
+    private const val MIN_RETRY_DELAY_MS = 15_000L
 
     private var interstitialAd: InterstitialAd? = null
     private var isLoading = false
     private var lastShownElapsedMs = 0L
+    private var lastFailedElapsedMs = 0L
 
     fun preload(context: Context) {
         val appContext = context.applicationContext
-        if (interstitialAd != null || isLoading) return
-        isLoading = true
-
-        val adRequest = AdRequest.Builder().build()
-        val unitId = AdMobIds.interstitialUnitId(appContext)
-        InterstitialAd.load(
-            appContext,
-            unitId,
-            adRequest,
-            object : InterstitialAdLoadCallback() {
-                override fun onAdLoaded(ad: InterstitialAd) {
-                    interstitialAd = ad
-                    isLoading = false
-                }
-
-                override fun onAdFailedToLoad(error: LoadAdError) {
-                    Log.w(TAG, "Interstitial failed to load (${error.code}): ${error.message}")
-                    interstitialAd = null
-                    isLoading = false
-                }
+        AdMobInitManager.runOnMain {
+            val now = SystemClock.elapsedRealtime()
+            if (interstitialAd != null || isLoading) return@runOnMain
+            if (lastFailedElapsedMs != 0L && (now - lastFailedElapsedMs) < MIN_RETRY_DELAY_MS) {
+                return@runOnMain
             }
-        )
+            isLoading = true
+
+            val adRequest = AdRequest.Builder().build()
+            val unitId = AdMobIds.interstitialUnitId(appContext)
+            runCatching {
+                InterstitialAd.load(
+                    appContext,
+                    unitId,
+                    adRequest,
+                    object : InterstitialAdLoadCallback() {
+                        override fun onAdLoaded(ad: InterstitialAd) {
+                            Log.d(TAG, "Interstitial loaded successfully ($unitId)")
+                            interstitialAd = ad
+                            isLoading = false
+                            lastFailedElapsedMs = 0L
+                        }
+
+                        override fun onAdFailedToLoad(error: LoadAdError) {
+                            Log.w(
+                                TAG,
+                                "Interstitial failed to load (code=${error.code}, domain=${error.domain}): ${error.message}"
+                            )
+                            interstitialAd = null
+                            isLoading = false
+                            lastFailedElapsedMs = SystemClock.elapsedRealtime()
+                        }
+                    }
+                )
+            }.onFailure { err ->
+                Log.w(TAG, "InterstitialAd.load threw: ${err.message}")
+                interstitialAd = null
+                isLoading = false
+                lastFailedElapsedMs = SystemClock.elapsedRealtime()
+            }
+        }
     }
 
     fun showIfReady(
@@ -297,11 +445,11 @@ object InterstitialAdController {
         }
 
         var continued = false
-        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        val mainHandler = Handler(Looper.getMainLooper())
         fun finishOnce() {
             if (!continued) {
                 continued = true
-                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                if (Looper.myLooper() == Looper.getMainLooper()) {
                     onContinue()
                 } else {
                     mainHandler.post { onContinue() }

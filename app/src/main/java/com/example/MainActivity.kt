@@ -45,15 +45,13 @@ import com.example.ui.theme.TabletopMidnight
 import com.example.viewmodel.HomeViewModel
 import com.example.viewmodel.LocalGameViewModel
 import com.example.viewmodel.OnlineGameViewModel
+import com.example.ui.components.AdMobInitManager
 import com.example.ui.components.GameIntroSplashOverlay
 import com.example.ui.components.IncomingMatchInviteDialog
 import com.example.ui.components.InterstitialAdController
 import com.example.ui.components.findActivityForAd
-import com.google.android.gms.ads.MobileAds
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 const val ROUTE_HOME = "home"
 const val ROUTE_AUTH = "auth"
@@ -70,19 +68,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             LudoRoyaleTheme {
                 var showIntro by rememberSaveable { mutableStateOf(true) }
-                var adsInitialized by rememberSaveable { mutableStateOf(false) }
+                var adsInitialized by rememberSaveable { mutableStateOf(AdMobInitManager.isInitialized) }
 
                 LaunchedEffect(showIntro) {
                     if (!showIntro && !adsInitialized) {
-                        withContext(Dispatchers.IO) {
-                            runCatching {
-                                MobileAds.initialize(appContext) {
-                                    adsInitialized = true
-                                    InterstitialAdController.preload(appContext)
-                                }
-                            }.onFailure {
-                                adsInitialized = true
-                            }
+                        AdMobInitManager.initialize(appContext) {
+                            adsInitialized = true
+                            InterstitialAdController.preload(appContext)
                         }
                     }
                 }
@@ -348,6 +340,7 @@ private fun LudoNavHost(
                 OnlineLobbyScreen(
                     homeViewModel = homeViewModel,
                     currentUserId = currentUserId,
+                    showBannerAd = showBannerAd,
                     onBack = { navController.popBackStack(ROUTE_HOME, inclusive = false) },
                     onEnterRoom = { roomId ->
                         navController.navigate("online_game/$roomId")

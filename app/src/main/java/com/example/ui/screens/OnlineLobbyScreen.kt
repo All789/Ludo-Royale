@@ -68,6 +68,7 @@ import com.example.viewmodel.UiState
 fun OnlineLobbyScreen(
     homeViewModel: HomeViewModel,
     currentUserId: String?,
+    showBannerAd: Boolean = true,
     onBack: () -> Unit,
     onEnterRoom: (String) -> Unit
 ) {
@@ -85,7 +86,11 @@ fun OnlineLobbyScreen(
 
     Scaffold(
         containerColor = TabletopMidnight,
-        bottomBar = { AdMobBannerBar() },
+        bottomBar = {
+            if (showBannerAd) {
+                AdMobBannerBar()
+            }
+        },
         modifier = Modifier.fillMaxSize()
     ) { innerPadding ->
         Box(
