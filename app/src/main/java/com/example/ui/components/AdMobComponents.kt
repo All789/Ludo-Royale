@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -146,11 +147,23 @@ fun AdMobBannerBar(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val adContext = remember(context) { context.findActivityForAd() ?: context }
     val lifecycleOwner = LocalLifecycleOwner.current
+    var sdkReady by remember { mutableStateOf(AdMobInitManager.isInitialized) }
     var adLoadFailed by remember { mutableStateOf(false) }
     var isAdLoaded by remember { mutableStateOf(false) }
     var retryAttempt by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(adContext) {
+        if (!AdMobInitManager.isInitialized) {
+            AdMobInitManager.initialize(adContext) {
+                sdkReady = true
+            }
+        } else {
+            sdkReady = true
+        }
+    }
 
     LaunchedEffect(adLoadFailed, retryAttempt) {
         if (adLoadFailed && retryAttempt < MAX_BANNER_RETRIES) {
@@ -160,7 +173,7 @@ fun AdMobBannerBar(
         }
     }
 
-    if (adLoadFailed) return
+    if (!sdkReady || adLoadFailed) return
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -186,11 +199,22 @@ fun AdMobBannerBar(
             val adSize = remember(adContext, adWidthDp) {
                 AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(adContext, adWidthDp)
             }
-            val bannerHeightDp = remember(adSize) { adSize.height.coerceAtLeast(50).dp }
+            val bannerHeightPx = remember(adContext, adSize) {
+                adSize.getHeightInPixels(adContext).coerceAtLeast(1)
+            }
+            val bannerHeightDp = remember(adSize, bannerHeightPx, density) {
+                val fromPixels = with(density) { bannerHeightPx.toDp() }
+                val minDp = adSize.height.coerceAtLeast(50).dp
+                if (fromPixels > minDp) fromPixels else minDp
+            }
 
             val adView = remember(adContext, adUnitId, adSize, retryAttempt) {
                 runCatching {
                     AdView(adContext).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            bannerHeightPx
+                        )
                         setAdSize(adSize)
                         this.adUnitId = adUnitId
                         adListener = object : AdListener() {
@@ -236,13 +260,14 @@ fun AdMobBannerBar(
                     }
                 }
 
-                // Key on adView so Compose replaces the AndroidView whenever width/retry creates a new instance
+                // Key on adView so Compose replaces the AndroidView whenever width/retry creates a new instance.
+                // Keep real adaptive banner height while loading so AdMob/WebView completes layout and viewability checks.
                 key(adView) {
                     AndroidView(
                         factory = { adView },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(if (isAdLoaded) bannerHeightDp else 1.dp)
+                            .height(bannerHeightDp)
                     )
                 }
             }
@@ -255,12 +280,24 @@ fun AdMobExitDialogAd(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val adContext = remember(context) { context.findActivityForAd() ?: context }
     val lifecycleOwner = LocalLifecycleOwner.current
+    var sdkReady by remember { mutableStateOf(AdMobInitManager.isInitialized) }
     var adLoadFailed by remember { mutableStateOf(false) }
     var isAdLoaded by remember { mutableStateOf(false) }
 
-    if (adLoadFailed) return
+    LaunchedEffect(adContext) {
+        if (!AdMobInitManager.isInitialized) {
+            AdMobInitManager.initialize(adContext) {
+                sdkReady = true
+            }
+        } else {
+            sdkReady = true
+        }
+    }
+
+    if (!sdkReady || adLoadFailed) return
 
     BoxWithConstraints(
         contentAlignment = Alignment.Center,
@@ -279,9 +316,21 @@ fun AdMobExitDialogAd(
             }
         }
         val adUnitId = remember(adContext) { AdMobIds.bannerUnitId(adContext) }
+        val adHeightPx = remember(adContext, adSize) {
+            adSize.getHeightInPixels(adContext).coerceAtLeast(1)
+        }
+        val adHeightDp = remember(adSize, adHeightPx, density) {
+            val fromPixels = with(density) { adHeightPx.toDp() }
+            val minDp = adSize.height.coerceAtLeast(50).dp
+            if (fromPixels > minDp) fromPixels else minDp
+        }
+        val adWidthPx = remember(adContext, adSize) {
+            adSize.getWidthInPixels(adContext).coerceAtLeast(1)
+        }
         val adView = remember(adContext, adUnitId, adSize) {
             runCatching {
                 AdView(adContext).apply {
+                    layoutParams = ViewGroup.LayoutParams(adWidthPx, adHeightPx)
                     setAdSize(adSize)
                     this.adUnitId = adUnitId
                     adListener = object : AdListener() {
@@ -363,8 +412,7 @@ fun AdMobExitDialogAd(
                                 factory = { adView },
                                 modifier = Modifier
                                     .width(adSize.width.coerceAtLeast(1).dp)
-                                    .height(if (isAdLoaded) adSize.height.coerceAtLeast(50).dp else 1.dp)
-                                    .wrapContentHeight()
+                                    .height(adHeightDp)
                             )
                         }
                     }

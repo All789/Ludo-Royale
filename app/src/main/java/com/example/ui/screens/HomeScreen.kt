@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
@@ -116,8 +117,6 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val websiteUrl = stringResource(R.string.developer_website_url)
-    val developerName = stringResource(R.string.developer_name)
-    val developerCountry = stringResource(R.string.developer_country)
     val profileState by homeViewModel.userProfile.collectAsStateWithLifecycle()
     val guestStats by homeViewModel.guestStats.collectAsStateWithLifecycle()
     val preferences by homeViewModel.preferences.collectAsStateWithLifecycle()
@@ -393,89 +392,7 @@ fun HomeScreen(
                     modifier = Modifier.testTag("mode_online_card")
                 )
 
-                // Support, Developer Website & Privacy Policy Strip
-                Surface(
-                    color = TabletopCard,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(14.dp)
-                    ) {
-                        Text(
-                            text = "Support, Website & Privacy",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "Developer: $developerName • $developerCountry",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            OutlinedButton(
-                                onClick = { onOpenSupport(0) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("home_contact_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Email,
-                                    contentDescription = null,
-                                    tint = GoldBright,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Contact", maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = { onOpenSupport(1) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("home_privacy_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PrivacyTip,
-                                    contentDescription = null,
-                                    tint = LudoBlue,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Policy", maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = { openExternalUrl(context, websiteUrl) { } },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("home_website_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Language,
-                                    contentDescription = null,
-                                    tint = LudoGreen,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Site", maxLines = 1)
-                            }
-                        }
-                        Text(
-                            text = stringResource(
-                                R.string.app_version_format,
-                                BuildConfig.VERSION_NAME,
-                                BuildConfig.VERSION_CODE
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                            modifier = Modifier.testTag("home_app_version_label")
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.height(8.dp))
             }
         }
     }
@@ -800,51 +717,123 @@ private fun SettingsBottomSheet(
             HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
 
             Text(
-                text = "About & Support",
+                text = "Support, Website & Privacy",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = GoldBright
             )
-            Text(
-                text = "${stringResource(R.string.developer_name)} • ${stringResource(R.string.developer_country)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            SettingsLinkRow(
+                icon = Icons.Default.Email,
+                tint = GoldBright,
+                title = "Contact Support",
+                subtitle = "Get help or send feedback to the developer",
+                testTag = "settings_contact_button",
+                onClick = onOpenContact
             )
-            Text(
-                text = stringResource(
-                    R.string.app_version_format,
-                    BuildConfig.VERSION_NAME,
-                    BuildConfig.VERSION_CODE
-                ),
-                style = MaterialTheme.typography.labelMedium,
-                color = GoldBright,
-                modifier = Modifier.testTag("settings_app_version_label")
+            SettingsLinkRow(
+                icon = Icons.Default.PrivacyTip,
+                tint = LudoBlue,
+                title = "Privacy Policy",
+                subtitle = "How your data, ads, and voice chat are handled",
+                testTag = "settings_privacy_button",
+                onClick = onOpenPrivacy
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            SettingsLinkRow(
+                icon = Icons.Default.Language,
+                tint = LudoGreen,
+                title = "Developer Website",
+                subtitle = "Visit the official website for updates",
+                testTag = "settings_website_button",
+                onClick = onOpenWebsite
+            )
+            Surface(
+                color = TabletopCard,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                OutlinedButton(
-                    onClick = onOpenContact,
-                    modifier = Modifier.weight(1f)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
-                    Text("Contact Us", maxLines = 1)
-                }
-                OutlinedButton(
-                    onClick = onOpenPrivacy,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Privacy Policy", maxLines = 1)
+                    Text(
+                        text = "${stringResource(R.string.developer_name)} • ${stringResource(R.string.developer_country)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.app_version_format,
+                            BuildConfig.VERSION_NAME,
+                            BuildConfig.VERSION_CODE
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = GoldBright,
+                        modifier = Modifier.testTag("settings_app_version_label")
+                    )
                 }
             }
-            OutlinedButton(
-                onClick = onOpenWebsite,
-                modifier = Modifier.fillMaxWidth()
+        }
+    }
+}
+
+@Composable
+private fun SettingsLinkRow(
+    icon: ImageVector,
+    tint: Color,
+    title: String,
+    subtitle: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = TabletopCard,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(tint.copy(alpha = 0.16f))
             ) {
-                Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Visit Developer Website")
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(20.dp)
+                )
             }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = title,
+                tint = Color.White.copy(alpha = 0.65f)
+            )
         }
     }
 }

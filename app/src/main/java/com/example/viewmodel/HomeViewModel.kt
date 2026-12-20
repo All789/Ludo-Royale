@@ -285,18 +285,37 @@ class HomeViewModel(
             _lobbyError.value = null
             _inviteNotice.value = null
             val fromName = activeDisplayName()
-            val roomResult = repository.createRoom(fromName, maxPlayers.coerceIn(2, 4), publicRoom)
-            roomResult.onSuccess { roomCode ->
+
+            // Reuse an existing open waiting room hosted by this player to avoid cluttering Your Rooms
+            val reusableRoom = (myRooms.value as? UiState.Success)?.data
+                ?.firstOrNull { room ->
+                    room.hostUid == currentUserId &&
+                        room.status == "waiting" &&
+                        room.memberUids.size < room.maxPlayers.toInt()
+                }
+
+            val roomResult = if (reusableRoom != null) {
+                Result.success(reusableRoom.id to reusableRoom.maxPlayers.toInt())
+            } else {
+                repository.createRoom(fromName, maxPlayers.coerceIn(2, 4), publicRoom)
+                    .map { code -> code to maxPlayers.coerceIn(2, 4) }
+            }
+
+            roomResult.onSuccess { (roomCode, roomMaxPlayers) ->
                 repository.sendMatchInvite(
                     toUid = targetPlayer.userId,
                     toName = targetPlayer.displayName,
                     fromName = fromName,
                     roomId = roomCode,
-                    maxPlayers = maxPlayers
+                    maxPlayers = roomMaxPlayers
                 ).onSuccess {
-                    _inviteNotice.value = "Match request sent to ${targetPlayer.displayName}!"
+                    _inviteNotice.value = if (reusableRoom != null) {
+                        "Invited ${targetPlayer.displayName} to your waiting room $roomCode!"
+                    } else {
+                        "Match request sent to ${targetPlayer.displayName}!"
+                    }
                 }.onFailure { err ->
-                    _lobbyError.value = err.localizedMessage ?: "Room created, but failed to send request"
+                    _lobbyError.value = err.localizedMessage ?: "Room ready, but failed to send request"
                 }
                 _lobbyBusy.value = false
                 onRoomCreated(roomCode)
@@ -304,6 +323,40 @@ class HomeViewModel(
                 _lobbyBusy.value = false
                 _lobbyError.value = err.localizedMessage ?: "Failed to create room for invite"
             }
+        }
+    }
+
+    fun deleteRoom(roomId: String) {
+        if (_lobbyBusy.value) return
+        viewModelScope.launch {
+            _lobbyBusy.value = true
+            _lobbyError.value = null
+            _inviteNotice.value = null
+            repository.deleteRoom(roomId)
+                .onSuccess {
+                    _inviteNotice.value = "Room $roomId removed."
+                }
+                .onFailure { err ->
+                    _lobbyError.value = err.localizedMessage ?: "Could not remove room"
+                }
+            _lobbyBusy.value = false
+        }
+    }
+
+    fun leaveWaitingRoom(roomId: String) {
+        if (_lobbyBusy.value) return
+        viewModelScope.launch {
+            _lobbyBusy.value = true
+            _lobbyError.value = null
+            _inviteNotice.value = null
+            repository.leaveWaitingRoom(roomId)
+                .onSuccess {
+                    _inviteNotice.value = "Left room $roomId."
+                }
+                .onFailure { err ->
+                    _lobbyError.value = err.localizedMessage ?: "Could not leave room"
+                }
+            _lobbyBusy.value = false
         }
     }
 
