@@ -370,10 +370,10 @@ private fun GameIntroSplashContent(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = "LUDO ROYALE",
+                    text = "VOICE LUDO ONLINE",
                     style = MaterialTheme.typography.displaySmall.copy(
-                        fontSize = 36.sp,
-                        letterSpacing = 1.5.sp
+                        fontSize = 28.sp,
+                        letterSpacing = 1.2.sp
                     ),
                     fontWeight = FontWeight.ExtraBold,
                     color = GoldBright,

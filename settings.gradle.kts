@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Ludo Royale"
+rootProject.name = "Voice Ludo Online"
 
 include(":app")

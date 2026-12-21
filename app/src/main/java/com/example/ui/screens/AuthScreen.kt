@@ -95,7 +95,7 @@ fun AuthScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_ludo_hero),
-                    contentDescription = "Ludo Royale tabletop illustration",
+                    contentDescription = "Voice Ludo Online tabletop illustration",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -114,8 +114,8 @@ fun AuthScreen(
                         .padding(18.dp)
                 ) {
                     Text(
-                        text = "LUDO ROYALE",
-                        style = MaterialTheme.typography.displaySmall,
+                        text = "VOICE LUDO ONLINE",
+                        style = MaterialTheme.typography.headlineMedium,
                         color = GoldBright,
                         fontWeight = FontWeight.ExtraBold
                     )

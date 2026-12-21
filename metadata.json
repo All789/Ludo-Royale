@@ -1,5 +1,5 @@
 {
-  "name": "Ludo Royale",
+  "name": "Voice Ludo Online",
   "description": "A polished Ludo board game with local pass-and-play, strategic AI opponents, and real-time online multiplayer.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

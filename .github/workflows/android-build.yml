@@ -19,7 +19,7 @@ on:
           - release
           - debug
       version_name:
-        description: 'Optional versionName override (e.g. 1.4.0)'
+        description: 'Optional versionName override (e.g. 1.5.0)'
         required: false
         default: ''
         type: string
@@ -34,7 +34,7 @@ permissions:
 
 jobs:
   build:
-    name: Build & Verify Ludo Royale
+    name: Build & Verify Voice Ludo Online
     runs-on: ubuntu-latest
 
     steps:
@@ -159,8 +159,8 @@ jobs:
         run: |
           DEFAULT_CODE=$(sed -nE 's/.*ANDROID_VERSION_CODE.*\?:[[:space:]]*([0-9]+).*/\1/p' app/build.gradle.kts | head -n 1)
           DEFAULT_NAME=$(sed -nE 's/.*ANDROID_VERSION_NAME.*\?:[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)
-          DEFAULT_CODE="${DEFAULT_CODE:-6}"
-          DEFAULT_NAME="${DEFAULT_NAME:-1.4.0}"
+          DEFAULT_CODE="${DEFAULT_CODE:-7}"
+          DEFAULT_NAME="${DEFAULT_NAME:-1.5.0}"
 
           TAG_NAME="${GITHUB_REF_NAME:-}"
           FINAL_NAME="$DEFAULT_NAME"
@@ -184,7 +184,7 @@ jobs:
           echo "ANDROID_VERSION_CODE=$FINAL_CODE" >> "$GITHUB_ENV"
           echo "version_name=$FINAL_NAME" >> "$GITHUB_OUTPUT"
           echo "version_code=$FINAL_CODE" >> "$GITHUB_OUTPUT"
-          echo "Building Ludo Royale v${FINAL_NAME} (versionCode=${FINAL_CODE})"
+          echo "Building Voice Ludo Online v${FINAL_NAME} (versionCode=${FINAL_CODE})"
 
       - name: Locate & verify release keystore
         id: keystore
@@ -323,13 +323,13 @@ jobs:
           VER_NAME="${{ steps.version.outputs.version_name }}"
           if [[ -f app/build/outputs/apk/debug/app-debug.apk ]]; then
             mkdir -p debug-artifacts
-            cp app/build/outputs/apk/debug/app-debug.apk "debug-artifacts/LudoRoyale-v${VER_NAME}-debug.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk "debug-artifacts/VoiceLudoOnline-v${VER_NAME}-debug.apk"
             ls -lh debug-artifacts/
           fi
           if [[ "${{ steps.keystore.outputs.release_ready }}" == "true" && "${{ inputs.build_type }}" != "debug" ]]; then
             mkdir -p release-artifacts
-            cp app/build/outputs/apk/release/app-release.apk "release-artifacts/LudoRoyale-v${VER_NAME}-release.apk"
-            cp app/build/outputs/bundle/release/app-release.aab "release-artifacts/LudoRoyale-v${VER_NAME}-release.aab"
+            cp app/build/outputs/apk/release/app-release.apk "release-artifacts/VoiceLudoOnline-v${VER_NAME}-release.apk"
+            cp app/build/outputs/bundle/release/app-release.aab "release-artifacts/VoiceLudoOnline-v${VER_NAME}-release.aab"
             ls -lh release-artifacts/
           fi
 
@@ -337,7 +337,7 @@ jobs:
         if: inputs.build_type != 'release'
         uses: actions/upload-artifact@v6
         with:
-          name: LudoRoyale-debug-apk
+          name: VoiceLudoOnline-debug-apk
           path: debug-artifacts/
           if-no-files-found: error
 
@@ -345,7 +345,7 @@ jobs:
         if: steps.keystore.outputs.release_ready == 'true' && inputs.build_type != 'debug'
         uses: actions/upload-artifact@v6
         with:
-          name: LudoRoyale-release-artifacts
+          name: VoiceLudoOnline-release-artifacts
           path: release-artifacts/
           if-no-files-found: error
 
@@ -363,7 +363,7 @@ jobs:
         shell: bash
         run: |
           {
-            echo "## Ludo Royale CI Summary"
+            echo "## Voice Ludo Online CI Summary"
             echo "- **Version:** \`v${{ steps.version.outputs.version_name }}\` (Build \`${{ steps.version.outputs.version_code }}\`)"
             echo "- **google-services.json Present:** \`${{ steps.google_services.outputs.present }}\`"
             echo "- **Debug SHA-1:** \`${{ steps.debug_keystore.outputs.sha1 }}\`"

@@ -359,7 +359,7 @@ fun SupportAndPolicyScreen(
                                         cleanMsg.length < 5 -> formError = "Please write a brief message (at least 5 characters)."
                                         else -> {
                                             formError = null
-                                            val subject = "[Ludo Royale - $selectedTopic] Message from $cleanName"
+                                            val subject = "[Voice Ludo Online - $selectedTopic] Message from $cleanName"
                                             val body = buildString {
                                                 appendLine("Name: $cleanName")
                                                 if (cleanEmail.isNotEmpty()) appendLine("Reply Email: $cleanEmail")
@@ -421,7 +421,7 @@ fun SupportAndPolicyScreen(
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
-                                    text = "Ludo Royale Privacy Policy",
+                                    text = "Voice Ludo Online Privacy Policy",
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White
@@ -442,11 +442,11 @@ fun SupportAndPolicyScreen(
                             )
                             PolicyPoint(
                                 title = "Advertising (Google AdMob)",
-                                body = "Ludo Royale displays Banner and Interstitial ads provided by Google AdMob, which may use your device Advertising ID to deliver and measure ads."
+                                body = "Voice Ludo Online displays Banner and Interstitial ads provided by Google AdMob, which may use your device Advertising ID to deliver and measure ads."
                             )
                             PolicyPoint(
                                 title = "Device Permissions",
-                                body = "Ludo Royale uses Internet access and Advertising ID for online play and ads, and requests Microphone (RECORD_AUDIO) permission only if you tap Join Voice in an online room. We do not access your photos, camera, contacts, or location."
+                                body = "Voice Ludo Online uses Internet access and Advertising ID for online play and ads, and requests Microphone (RECORD_AUDIO) permission only if you tap Join Voice in an online room. We do not access your photos, camera, contacts, or location."
                             )
                             PolicyPoint(
                                 title = "Questions & Data Requests",
@@ -545,7 +545,7 @@ fun SupportAndPolicyScreen(
                         openSupportEmailComposer(
                             context = context,
                             supportEmail = supportEmail,
-                            subject = "Ludo Royale Support",
+                            subject = "Voice Ludo Online Support",
                             body = "",
                             onOpened = {},
                             onUnavailable = {

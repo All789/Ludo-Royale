@@ -185,10 +185,11 @@ fun HomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "LUDO ROYALE",
-                            style = MaterialTheme.typography.headlineSmall,
+                            text = "VOICE LUDO ONLINE",
+                            style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.ExtraBold,
-                            color = GoldBright
+                            color = GoldBright,
+                            maxLines = 1
                         )
                         Text(
                             text = if (isAuthenticated) "Welcome, $displayName" else "Guest Mode • Offline Play Ready",
@@ -268,7 +269,7 @@ fun HomeScreen(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_ludo_hero),
-                        contentDescription = "Ludo Royale arena banner",
+                        contentDescription = "Voice Ludo Online arena banner",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )

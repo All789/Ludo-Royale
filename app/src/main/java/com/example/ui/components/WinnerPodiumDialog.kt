@@ -381,7 +381,7 @@ fun WinnerPodiumDialog(
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Champion of Ludo Royale",
+                        text = "Champion of Voice Ludo Online",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center

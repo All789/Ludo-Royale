@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Ludo Royale</string>
+    <string name="app_name">Voice Ludo Online</string>
     <string name="sign_in_with_google">Sign in with Google</string>
     <string name="auth_subtitle">Challenge strategic AI, pass-and-play with friends, or battle online in real time.</string>
     <string name="rules_button_cd">View Ludo rules</string>
@@ -25,7 +25,7 @@
     <string name="splash_loading_arena">Preparing Tabletop Arena…</string>
     <string name="splash_skip">Skip</string>
     <string name="exit_app_cd">Exit app</string>
-    <string name="exit_dialog_title">Leave Ludo Royale?</string>
+    <string name="exit_dialog_title">Leave Voice Ludo Online?</string>
     <string name="exit_dialog_subtitle">Your career progress is saved. Ready to exit the game?</string>
     <string name="exit_dialog_stay">Stay &amp; Play</string>
     <string name="exit_dialog_confirm">Exit App</string>
