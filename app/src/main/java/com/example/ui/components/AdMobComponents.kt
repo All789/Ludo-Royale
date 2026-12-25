@@ -14,11 +14,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -180,7 +184,9 @@ fun AdMobBannerBar(
         modifier = modifier
             .fillMaxWidth()
             .background(TabletopMidnight)
-            .navigationBarsPadding()
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+            )
             .testTag("admob_banner_container")
     ) {
         if (isAdLoaded) {
@@ -190,7 +196,10 @@ fun AdMobBannerBar(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = if (isAdLoaded) 4.dp else 0.dp)
+                .padding(
+                    top = if (isAdLoaded) 8.dp else 0.dp,
+                    bottom = if (isAdLoaded) 20.dp else 12.dp
+                )
         ) {
             if (maxWidth.value < 1f) return@BoxWithConstraints
 
